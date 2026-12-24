@@ -1,0 +1,314 @@
+openapi: 3.1.0
+info:
+  title: Lumaframe isolated add-on protocol
+  version: '1'
+security:
+  - addonToken: []
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200':
+          description: The service accepts requests
+  /v1/test:
+    post:
+      responses:
+        '200':
+          description: Connection and sign-in are fine
+  /v1/browse:
+    post:
+      summary: Default selection from the video library
+      responses:
+        '200':
+          $ref: '#/components/responses/Titles'
+  /v1/search:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: {type: string, minLength: 2, maxLength: 120}
+      responses:
+        '200':
+          $ref: '#/components/responses/Titles'
+  /v1/episodes:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
+      responses:
+        '200':
+          $ref: '#/components/responses/Titles'
+  /v1/playback:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
+                widevine: {type: boolean, default: false}
+                vastAds:
+                  type: boolean
+                  description: The web can play linear VAST ads. Add-ons with vastAds allowed in the signed manifest receive this field.
+      responses:
+        '200':
+          description: The playback manifest and optional Widevine and ad break data
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, protocol]
+                properties:
+                  url: {type: string, format: uri}
+                  protocol: {type: string, enum: [dash, hls]}
+                  licenseUrl: {type: [string, 'null']}
+                  licenseToken: {type: [string, 'null']}
+                  adBreaks:
+                    type: array
+                    minItems: 1
+                    maxItems: 24
+                    items:
+                      type: object
+                      required: [position, url]
+                      properties:
+                        position:
+                          type: integer
+                          minimum: -1
+                          maximum: 86400
+                          description: Zero means an ad before the title, −1 an ad after the title. A positive value is a position in seconds.
+                        url:
+                          type: string
+                          format: uri
+                          description: A VAST HTTPS URL from the domains of the signed manifest.
+  /v1/categories:
+    post:
+      summary: Live TV categories (protocol 2, live-tv point)
+      responses:
+        '200':
+          description: Provider categories
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 2000
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: string, maxLength: 64}
+                    name: {type: string, maxLength: 200}
+  /v1/channels:
+    post:
+      summary: Live TV stations in pages (protocol 2, live-tv point)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offset, limit]
+              properties:
+                offset: {type: integer, minimum: 0}
+                limit: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        '200':
+          description: A page of stations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, items]
+                properties:
+                  total: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, maxLength: 64, description: 'Stable station ID at the provider'}
+                        name: {type: string, maxLength: 200}
+                        number: {type: [integer, 'null']}
+                        categoryId: {type: [string, 'null'], maxLength: 64}
+                        logo: {type: [string, 'null'], format: uri}
+                        epgId: {type: [string, 'null'], maxLength: 200, description: 'Station ID in XMLTV'}
+                        archiveDays: {type: [integer, 'null'], description: 'Archive days (time shift), if any'}
+  /v1/stream:
+    post:
+      summary: Live stream URL of a station (protocol 2, live-tv point)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string, maxLength: 64}
+                accept:
+                  type: array
+                  items: {type: string, enum: [dash, hls, ts]}
+                  description: 'Only for add-ons with liveDash: protocols the client can play'
+      responses:
+        '200':
+          description: A stream for the server (never for the browser); the URL only on a confirmed server address
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, protocol]
+                properties:
+                  url: {type: string, format: uri}
+                  protocol: {type: string, enum: [ts, hls, file, dash], description: 'dash only when requested in accept (liveDash)'}
+                  maxConnections: {type: [integer, 'null'], description: 'Concurrent connection limit of the account'}
+                  userAgent: {type: [string, 'null'], maxLength: 200, description: 'User-Agent for FFmpeg when the CDN requires it'}
+                  variant: {type: [string, 'null'], enum: [highest, null], description: 'HLS: the server picks the highest quality variant up to 1080p'}
+  /v1/guide:
+    post:
+      summary: Station guide directly from the add-on (protocol 2, live-tv point, liveGuide in the package descriptor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offset, limit, from, to]
+              properties:
+                offset: {type: integer, minimum: 0}
+                limit: {type: integer, minimum: 1, maximum: 10}
+                from: {type: string, format: date-time}
+                to: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Stations with programmes in the from–to window
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, channels]
+                properties:
+                  total: {type: integer, description: 'Number of stations with a guide'}
+                  channels:
+                    type: array
+                    maxItems: 10
+                    items:
+                      type: object
+                      required: [epgId, programmes]
+                      properties:
+                        epgId: {type: string, maxLength: 200, description: 'The same as the station epgId in /v1/channels'}
+                        name: {type: string, maxLength: 200}
+                        programmes:
+                          type: array
+                          maxItems: 2000
+                          items:
+                            type: object
+                            required: [start, stop, title]
+                            properties:
+                              start: {type: string, format: date-time}
+                              stop: {type: string, format: date-time}
+                              title: {type: string, maxLength: 200}
+                              description: {type: [string, 'null'], maxLength: 4000}
+                              subtitle: {type: [string, 'null']}
+                              category: {type: [string, 'null']}
+                              episode: {type: [string, 'null']}
+                              year: {type: [integer, 'null']}
+  /v1/download-start:
+    post:
+      summary: 'Downloads (protocol 3): accept items to download and return immediately; downloading runs in the background'
+      description: >
+        The server sends the items whose check interval has passed, with setting values according to `items` in the manifest.
+        A setting of type `folder` is the path as the server knows it; the add-on sees it under the same path in the sandbox
+        and may write into it. Server tools are in `/tools/<name>`, the network goes through the proxy from the
+        `https.proxyHost`/`https.proxyPort` properties.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, values]
+                    properties:
+                      id: {type: string}
+                      values: {type: object, additionalProperties: {type: string}}
+      responses:
+        '200':
+          description: Accepted (true), or a download is already running (false)
+          content:
+            application/json:
+              schema: {type: boolean}
+  /v1/download-status:
+    post:
+      summary: 'Download state; the server asks every few seconds until `running` is false'
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running]
+                properties:
+                  running: {type: boolean}
+                  done: {type: integer, description: 'Finished items (progress in Tasks)'}
+                  total: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, state]
+                      properties:
+                        id: {type: string}
+                        state: {type: string, enum: [pending, running, ok, error]}
+                        downloaded: {type: integer, description: 'Newly downloaded files (> 0 = the server rescans the folder)'}
+                        message: {type: string, description: 'A short message for the administrator, without URLs'}
+  /v1/download-stop:
+    post:
+      summary: 'Cancel the download (the server does so after 12 hours of running)'
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema: {type: boolean}
+components:
+  securitySchemes:
+    addonToken:
+      type: http
+      scheme: bearer
+  responses:
+    Titles:
+      description: Results from the add-on video gallery
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              required: [id, title, kind]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                kind: {type: string, enum: [movie, show, episode]}
+                locked: {type: boolean, description: 'The title exists, but the account plan does not unlock it – shown with a lock, not played'}
+                requiredPlan: {type: string, maxLength: 40, description: 'The lowest provider plan that unlocks the title (e.g. Premium)'}

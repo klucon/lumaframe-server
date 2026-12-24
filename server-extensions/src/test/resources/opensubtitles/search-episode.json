@@ -1,0 +1,81 @@
+{
+  "total_count": 8,
+  "data": [
+    {
+      "id": "2795782",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 1748,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": null,
+        "release": "Fargo.S01E01.720p.BluRay.x264.ShAaNiG",
+        "files": [
+          {
+            "file_id": 2868342,
+            "cd_number": 1,
+            "file_name": "Fargo.S01E01.720p.BluRay.x264.ShAaNiG"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2549693",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 2635,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": null,
+        "release": "Breaking-Bad-S01E01(0000269507)",
+        "files": [
+          {
+            "file_id": 2625184,
+            "cd_number": 1,
+            "file_name": "Breaking-Bad-S01E01(0000269507)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2548073",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 1414,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": null,
+        "release": "Breaking Bad S01E01",
+        "files": [
+          {
+            "file_id": 2623563,
+            "cd_number": 1,
+            "file_name": "Breaking Bad S01E01"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2546401",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 854,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": null,
+        "release": "The-Deep-End-S01E01(0000150375)",
+        "files": [
+          {
+            "file_id": 2621864,
+            "cd_number": 1,
+            "file_name": "The-Deep-End-S01E01(0000150375)"
+          }
+        ]
+      }
+    }
+  ]
+}

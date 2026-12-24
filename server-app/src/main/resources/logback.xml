@@ -1,0 +1,12 @@
+<configuration>
+  <!-- Secrets (passwords in URLs, tokens, API keys) are masked in messages and exception traces. -->
+  <conversionRule conversionWord="redactedMsg" class="cz.klucon.lumaframe.server.app.RedactingMessageConverter"/>
+  <conversionRule conversionWord="redactedEx" class="cz.klucon.lumaframe.server.app.RedactingThrowableConverter"/>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{ISO8601} %-5level %logger{20} - %redactedMsg%n%redactedEx</pattern></encoder>
+  </appender>
+  <logger name="io.netty" level="WARN"/>
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.flywaydb" level="WARN"/>
+  <root level="INFO"><appender-ref ref="STDOUT"/></root>
+</configuration>

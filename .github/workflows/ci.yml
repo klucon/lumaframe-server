@@ -1,0 +1,55 @@
+# CI on GitHub: web tests and build, server build with ktlint, detekt and all tests (PostgreSQL in a service container).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: lumaframe
+          POSTGRES_PASSWORD: lumaframe
+          POSTGRES_DB: lumaframe_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lumaframe -d lumaframe_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      LUMAFRAME_TEST_DATABASE_URL: postgresql://lumaframe:lumaframe@127.0.0.1:5432/lumaframe_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Add-on runner tests
+        run: python3 tools/addons/test_runner.py && python3 tools/addons/test_publish.py
+      - name: Web tests and build
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund --loglevel=error
+          npm test
+          LUMAFRAME_WEB_OUT="$PWD/../.ci-web" npm run build -- --logLevel warn
+      - name: Server build, checks and tests
+        run: ./gradlew --console=plain -Plumaframe.webDist=.ci-web build

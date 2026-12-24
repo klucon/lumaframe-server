@@ -1,0 +1,81 @@
+{
+  "total_count": 11,
+  "data": [
+    {
+      "id": "7550083",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 265,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": false,
+        "release": "pel.ger.srt",
+        "files": [
+          {
+            "file_id": 8478392,
+            "cd_number": 1,
+            "file_name": "pel.ger.srt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "495834",
+      "type": "subtitle",
+      "attributes": {
+        "language": "en",
+        "download_count": 2173,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": false,
+        "release": "Pelisky",
+        "files": [
+          {
+            "file_id": 547249,
+            "cd_number": 1,
+            "file_name": "Pelisky-eng"
+          }
+        ]
+      }
+    },
+    {
+      "id": "495789",
+      "type": "subtitle",
+      "attributes": {
+        "language": "en",
+        "download_count": 5069,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": false,
+        "release": "Pelisky.1999.1080p.BluRay.DTS-HDMA.x264",
+        "files": [
+          {
+            "file_id": 547200,
+            "cd_number": 1,
+            "file_name": "Pelisky.1999.1080p.BluRay.DTS-HDMA.x264"
+          }
+        ]
+      }
+    },
+    {
+      "id": "495776",
+      "type": "subtitle",
+      "attributes": {
+        "language": "cs",
+        "download_count": 1122,
+        "hearing_impaired": false,
+        "foreign_parts_only": false,
+        "moviehash_match": false,
+        "release": "Pelisky_1999",
+        "files": [
+          {
+            "file_id": 547186,
+            "cd_number": 1,
+            "file_name": "Pelisky_1999_en"
+          }
+        ]
+      }
+    }
+  ]
+}

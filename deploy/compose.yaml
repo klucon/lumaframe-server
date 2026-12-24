@@ -1,0 +1,60 @@
+# Lumaframe Server – sample deployment (server + PostgreSQL) with the released image.
+# Full guide: docs/guide/install-linux.md. Adjust the user, the media paths and the time zone.
+# Start: docker compose up -d → wizard at http://<server IP>:8095/
+# Setup code: docker compose logs lumaframe-server | grep -i "setup code"
+# Update: docker compose pull && docker compose up -d (the database is backed up before a migration, see
+# docs/guide/updates-and-backups.md).
+services:
+  lumaframe-server:
+    image: ghcr.io/klucon/lumaframe-server:latest   # or a fixed version, for example :0.1 or :0.1.0
+    # Built from source instead: comment out the line above and use these two (folder with a git clone):
+    # image: lumaframe-server:local
+    # build: /opt/lumaframe-server
+    container_name: lumaframe-server
+    restart: unless-stopped
+    user: "1000:1000"                  # UID:GID of the owner of the config/cache folders and the media (find it with: id)
+    ports:
+      - "8095:8095"                    # from the LAN; do not limit to 127.0.0.1, or the server is not visible on the home network
+    environment:
+      LUMAFRAME_DATABASE_URL: postgresql://lumaframe:${DB_PASSWORD}@lumaframe-server-db:5432/lumaframe
+      TZ: Europe/London
+      # Access from the internet through a reverse proxy with HTTPS (see docs/guide/remote-access.md):
+      # LUMAFRAME_PUBLIC_URL: https://media.example.com
+      # LUMAFRAME_TRUSTED_PROXIES: 172.16.0.0/12
+      # Catalog add-ons (live TV, video libraries) – the add-on runner folder on the host (see docs/guide/addons.md):
+      # LUMAFRAME_ADDON_DIRECTORY: /addons
+    volumes:
+      - ./config:/config
+      - ./cache:/cache
+      # - ./addons:/addons             # add-on runner (same directory as the runner's --directory)
+      # Media: each folder separately, or a whole disk – writable: the server saves NFO files,
+      # images and subtitles into them and the Media manager renames files after confirmation. The user from `user:`
+      # needs write access. With `:ro` the server only reads the library (saving into folders and renaming do not work).
+      - /srv/movies:/media/movies
+      - /srv/series:/media/series
+    # Hardware transcoding acceleration (Intel/AMD, VAAPI) – uncomment to enable.
+    # Find the render and video group numbers with: getent group render video (here render=992, video=44).
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "992"                        # render
+    #   - "44"                         # video
+    depends_on:
+      lumaframe-server-db:
+        condition: service_healthy
+
+  lumaframe-server-db:
+    image: postgres:18                 # do not change the major version by hand (see docs/guide/updates-and-backups.md)
+    container_name: lumaframe-server-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lumaframe
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: lumaframe
+    volumes:
+      - ./postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumaframe -d lumaframe"]
+      interval: 10s
+      timeout: 5s
+      retries: 10

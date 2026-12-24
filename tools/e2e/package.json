@@ -1,0 +1,8 @@
+{
+  "name": "lumaframe-e2e",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "playwright-core": "1.46.0"
+  }
+}

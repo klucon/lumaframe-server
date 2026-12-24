@@ -1,0 +1,14 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Announces Lumaframe Server on the local network for a Docker installation with a bridge network, where mDNS
+     from the container does not reach the network. Copy to /etc/avahi/services/ and set the port to the port on which
+     the server is reachable from the LAN (the left side of "ports" in compose.yaml). Avahi loads the file by itself. -->
+<service-group>
+  <name replace-wildcards="yes">Lumaframe Server (%h)</name>
+  <service>
+    <type>_lumaframe._tcp</type>
+    <port>8095</port>
+    <txt-record>path=/</txt-record>
+    <txt-record>api=/api/v1/system/info</txt-record>
+  </service>
+</service-group>

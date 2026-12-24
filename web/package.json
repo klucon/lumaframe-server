@@ -1,0 +1,21 @@
+{
+  "name": "lumaframe-server-web",
+  "private": true,
+  "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "svelte": "5.57.3",
+    "vite": "8.3.5"
+  },
+  "dependencies": {
+    "hls.js": "1.6.19",
+    "shaka-player": "5.3.6"
+  }
+}

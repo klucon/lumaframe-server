@@ -1,0 +1,11 @@
+# Additions to the default detekt configuration (buildUponDefaultConfig).
+complexity:
+  TooManyFunctions:
+    # data repositories naturally have many small functions
+    allowedFunctionsPerClass: 15
+style:
+  MaxLineLength:
+    maxLineLength: 140
+  MagicNumber:
+    # JDBC parameter indexes (setString(3, …)) are not magic numbers
+    ignoreNumbers: ['-1', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']

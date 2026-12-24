@@ -1,0 +1,19 @@
+/build/
+/.gradle/
+/out/
+*.iml
+.idea/
+/runtime/
+/cache/
+/node_modules/
+.env
+
+/web/node_modules/
+/web/dist/
+
+# module and Python build outputs (must not go into git)
+build/
+__pycache__/
+
+# sign-in cookie from manual checks
+*.cookies
