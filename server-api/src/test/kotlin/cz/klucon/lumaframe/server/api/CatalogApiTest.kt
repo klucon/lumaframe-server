@@ -33,6 +33,7 @@ import cz.klucon.lumaframe.server.storage.TestDatabase
 import cz.klucon.lumaframe.server.storage.UserAdminStore
 import cz.klucon.lumaframe.server.storage.UserDataStore
 import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -189,6 +190,46 @@ class CatalogApiTest {
 
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
+    /** extended (big test 27. 12.): Remove from Continue watching and the administration of an administrator. */
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.extendedActions(
+        film: Long,
+        cookie: String,
+        csrf: String,
+        actions: suspend (String) -> List<String>,
+    ) {
+        // extended (big test 27. 12.): Remove from Continue watching and the administration of an administrator
+        assertEquals(
+            listOf(
+                "resume",
+                "restart",
+                "play-from-here",
+                "cast",
+                "together",
+                "favorite-remove",
+                "mark-played",
+                "continue-remove",
+                "info",
+                "media-info",
+                "download",
+                "edit-metadata",
+                "metadata-history",
+                "subtitles",
+                "identify",
+                "refresh-metadata",
+                "lock-metadata",
+                "open-media-manager",
+            ),
+            actions("item=$film&extended=1"),
+        )
+        val removed =
+            client.delete("/api/v1/items/$film/progress") {
+                header(HttpHeaders.Cookie, cookie)
+                header(CSRF_HEADER, csrf)
+            }
+        assertEquals(HttpStatusCode.OK, removed.status)
+        assertEquals(listOf("play", "favorite-remove", "mark-played", "info"), actions("item=$film"))
+    }
+
     /** The context menu: actions by title kind, watch state and favourites. */
     @Test
     fun titleActionsByKindAndState() =
@@ -238,6 +279,8 @@ class CatalogApiTest {
             }
             catalog.userData!!.saveProgress(user, null, film, 600_000, 6_000_000)
             assertEquals(listOf("resume", "restart", "favorite-remove", "mark-played", "info"), actions("item=$film"))
+            extendedActions(film, cookie, csrf, ::actions)
+            catalog.userData!!.saveProgress(user, null, film, 600_000, 6_000_000)
             assertEquals(listOf("play", "favorite-add", "mark-played", "info"), actions("item=$series"))
             assertEquals(listOf("play", "mark-played", "open-series", "info"), actions("item=${episodes.first()}"))
             episodes.forEach { catalog.userData!!.setPlayed(user, null, it, true) }
@@ -257,10 +300,12 @@ class CatalogApiTest {
             from: Long,
             to: Long,
             reminded: Boolean = false,
-        ) = programmeActions(now.plusSeconds(from), now.plusSeconds(to), reminded, now).map { it.id }
+            evening: Boolean = false,
+        ) = programmeActions(now.plusSeconds(from), now.plusSeconds(to), reminded, now, evening = evening).map { it.id }
         assertEquals(listOf("watch", "search", "info"), ids(-60, 60))
-        assertEquals(listOf("remind", "search", "info"), ids(60, 120))
-        assertEquals(listOf("forget", "search", "info"), ids(60, 120, reminded = true))
+        assertEquals(listOf("remind", "evening-add", "search", "info"), ids(60, 120))
+        assertEquals(listOf("forget", "evening-add", "search", "info"), ids(60, 120, reminded = true))
+        assertEquals(listOf("forget", "evening-remove", "search", "info"), ids(60, 120, reminded = true, evening = true))
         assertEquals(listOf("search", "info"), ids(-120, -60))
     }
 

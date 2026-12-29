@@ -56,6 +56,8 @@ private fun settings(
         (o.minFreeBytes / RecordingSettings.GB).toInt(),
         o.users.sorted(),
         o.folder?.let { libraryOf(admin, it.toString()) },
+        o.maxAgeDays,
+        o.watchedAgeDays,
     )
 }
 
@@ -72,7 +74,11 @@ private fun libraryOf(
 
 private fun check(body: RecordingSettingsDto) {
     val ranges =
-        body.beforeMinutes in 0..MAX_BEFORE && body.afterMinutes in 0..MAX_AFTER && body.minFreeGb in 1..MAX_FREE_GB
+        body.beforeMinutes in 0..MAX_BEFORE &&
+            body.afterMinutes in 0..MAX_AFTER &&
+            body.minFreeGb in 1..MAX_FREE_GB &&
+            body.maxAgeDays in 0..MAX_AGE_DAYS &&
+            body.watchedAgeDays in 0..MAX_AGE_DAYS
     if (!ranges) throw InvalidLibraryException("The value is out of the allowed range", "recording-range")
     val folder = body.folder?.trim()?.ifEmpty { null } ?: return
     val path = runCatching { Path.of(folder) }.getOrNull()

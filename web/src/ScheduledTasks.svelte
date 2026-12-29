@@ -51,6 +51,32 @@
     }
   }
   load()
+
+  // Maintenance window: demanding tasks start only in it.
+  let windowForm = $state(null)
+  let windowSaved = $state.raw(null)
+  async function loadWindow() {
+    try {
+      const w = await api.admin.maintenanceWindow()
+      windowSaved = w
+      windowForm = { on: w.start != null, start: w.start ?? '01:00', end: w.end ?? '06:00', offline: w.offline }
+    } catch (e) {
+      onerror(e.message ?? String(e))
+    }
+  }
+  loadWindow()
+  const windowChanged = $derived(
+    windowForm && windowSaved && (windowForm.on !== (windowSaved.start != null) || windowForm.offline !== windowSaved.offline || (windowForm.on && (windowForm.start !== windowSaved.start || windowForm.end !== windowSaved.end))),
+  )
+  async function saveWindow() {
+    try {
+      await api.admin.setMaintenanceWindow(windowForm.on ? { start: windowForm.start, end: windowForm.end, offline: windowForm.offline } : { offline: false })
+      onnotice(tx.admin.saved)
+      await Promise.all([loadWindow(), load()])
+    } catch (e) {
+      onerror(e.message ?? String(e))
+    }
+  }
   $effect(() => {
     const timer = setInterval(() => {
       if (tasks?.some((x) => x.running)) load()
@@ -90,6 +116,25 @@
 {#if tasks === null}
   <p class="muted">{t.loading}</p>
 {:else}
+  {#if windowForm}
+    <section class="panel task maint-window">
+      <header class="task-head">
+        <div>
+          <strong>{t.window}</strong>
+          <p class="muted small">{t.windowHelp}</p>
+        </div>
+        <label class="task-switch"><input type="checkbox" bind:checked={windowForm.on} /><span>{windowForm.on ? t.on : t.off}</span></label>
+      </header>
+      {#if windowForm.on}
+        <div class="task-edit">
+          <label>{t.windowFrom} <input type="time" bind:value={windowForm.start} /></label>
+          <label>{t.windowTo} <input type="time" bind:value={windowForm.end} /></label>
+        </div>
+        <label class="check"><input type="checkbox" bind:checked={windowForm.offline} /> {t.windowOffline}</label>
+      {/if}
+      <div class="task-edit"><button class="adm-btn primary" disabled={!windowChanged || (windowForm.on && windowForm.start === windowForm.end)} onclick={saveWindow}>{tx.admin.save}</button></div>
+    </section>
+  {/if}
   <section class="task-list">
     {#each tasks as task (task.key)}
       {@const f = edit[task.key]}
@@ -97,6 +142,7 @@
         <header class="task-head">
           <div>
             <strong>{t.names[task.key]?.[0] ?? task.key}</strong>
+            {#if task.heavy}<span class="tag" title={t.heavyHint}>{t.heavy}</span>{/if}
             <p class="muted small">{t.names[task.key]?.[1] ?? ''}</p>
           </div>
           <label class="task-switch"><input type="checkbox" bind:checked={f.enabled} /><span>{f.enabled ? t.on : t.off}</span></label>
@@ -116,7 +162,7 @@
               {#if task.lastOk === false}<span class="task-bad"> · {t.failed}{#if task.lastMessage}: {lastText(task)}{/if}</span>{:else if task.lastMessage}<span class="muted"> · {lastText(task)}</span>{/if}
             {:else}<span class="muted">{t.never}</span>{/if}
           </dd></div>
-          <div><dt>{t.next}</dt><dd>{task.enabled ? when(task.nextRun) : t.off}</dd></div>
+          <div><dt>{t.next}</dt><dd>{#if task.waiting}{t.waiting}{:else}{task.enabled ? when(task.nextRun) : t.off}{/if}</dd></div>
         </dl>
         {#if task.days !== null}
           <label class="task-edit task-days"><span>{t.idleDays}</span><input type="number" min="1" max="365" bind:value={f.days} /><span>{t.days}</span></label>

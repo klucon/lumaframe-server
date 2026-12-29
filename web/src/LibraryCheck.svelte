@@ -15,7 +15,7 @@
   const message = (e) => (e instanceof ApiError ? e.message : String(e))
 
   // The order of kinds: first what requires action.
-  const ORDER = ['duplicate', 'missing-episodes', 'unmatched', 'provider-year', 'year-mismatch', 'non-canonical', 'no-episodes', 'unplaced-file', 'probe-failed', 'mojibake-nfo', 'nfo-wrong-kind', 'missing-poster', 'missing-fanart', 'missing-nfo', 'multiple-files', 'orphan-subtitle', 'empty-folder']
+  const ORDER = ['duplicate', 'missing-episodes', 'unmatched', 'provider-year', 'year-mismatch', 'non-canonical', 'no-episodes', 'unplaced-file', 'probe-failed', 'no-audio', 'video-transcode', 'audio-transcode', 'container-unusual', 'mojibake-nfo', 'nfo-wrong-kind', 'missing-poster', 'missing-fanart', 'missing-nfo', 'multiple-files', 'orphan-subtitle', 'empty-folder']
   const rank = (c) => (ORDER.indexOf(c) + 1 || 99)
 
   async function load(refresh = false) {

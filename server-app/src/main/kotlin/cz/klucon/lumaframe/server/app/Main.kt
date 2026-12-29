@@ -5,12 +5,14 @@
 package cz.klucon.lumaframe.server.app
 
 import cz.klucon.lumaframe.server.api.AdminContext
+import cz.klucon.lumaframe.server.api.BackupContext
 import cz.klucon.lumaframe.server.api.CatalogContext
 import cz.klucon.lumaframe.server.api.LiveTvContext
 import cz.klucon.lumaframe.server.api.PlayerExtras
 import cz.klucon.lumaframe.server.api.RequestContext
 import cz.klucon.lumaframe.server.api.SetupEnvironment
 import cz.klucon.lumaframe.server.api.StreamletContext
+import cz.klucon.lumaframe.server.api.WebhookService
 import cz.klucon.lumaframe.server.api.lumaframeApi
 import cz.klucon.lumaframe.server.auth.AdminService
 import cz.klucon.lumaframe.server.auth.AuthService
@@ -44,7 +46,6 @@ import cz.klucon.lumaframe.server.platform.SecretBox
 import cz.klucon.lumaframe.server.platform.ServerIdentity
 import cz.klucon.lumaframe.server.platform.SetupCode
 import cz.klucon.lumaframe.server.playback.EmbeddedSubtitles
-import cz.klucon.lumaframe.server.playback.FfmpegFeatures
 import cz.klucon.lumaframe.server.playback.TranscodeManager
 import cz.klucon.lumaframe.server.storage.AccountStore
 import cz.klucon.lumaframe.server.storage.BookQueries
@@ -63,12 +64,16 @@ import cz.klucon.lumaframe.server.storage.HealthQueries
 import cz.klucon.lumaframe.server.storage.HistoryCleanup
 import cz.klucon.lumaframe.server.storage.IgnoreStore
 import cz.klucon.lumaframe.server.storage.JobQueue
+import cz.klucon.lumaframe.server.storage.LibraryExportQueries
 import cz.klucon.lumaframe.server.storage.LyricsStore
+import cz.klucon.lumaframe.server.storage.MaintenanceSettings
 import cz.klucon.lumaframe.server.storage.MediaManagerQueries
+import cz.klucon.lumaframe.server.storage.MetadataHistoryStore
 import cz.klucon.lumaframe.server.storage.NextUpQueries
 import cz.klucon.lumaframe.server.storage.NotificationStore
 import cz.klucon.lumaframe.server.storage.OverrideStore
 import cz.klucon.lumaframe.server.storage.PersonStore
+import cz.klucon.lumaframe.server.storage.PhoneBackupStore
 import cz.klucon.lumaframe.server.storage.PlaybackHistoryStore
 import cz.klucon.lumaframe.server.storage.PlaylistStore
 import cz.klucon.lumaframe.server.storage.ProbeStore
@@ -79,6 +84,7 @@ import cz.klucon.lumaframe.server.storage.RandomQueries
 import cz.klucon.lumaframe.server.storage.RemoteImageStore
 import cz.klucon.lumaframe.server.storage.RenamePlanStore
 import cz.klucon.lumaframe.server.storage.ScanStore
+import cz.klucon.lumaframe.server.storage.SceneBookmarkStore
 import cz.klucon.lumaframe.server.storage.SearchQueries
 import cz.klucon.lumaframe.server.storage.ServerEventStore
 import cz.klucon.lumaframe.server.storage.SetupStore
@@ -103,7 +109,7 @@ private val log = LoggerFactory.getLogger("cz.klucon.lumaframe.server")
 
 fun main(args: Array<String>) {
     val config = serverConfig(args.toList()) // administration commands (reset-password) end here
-    Logging.setLevel(config.logLevel)
+    prepareStart(config, readVersion()) // logging, a pending restore before the keys and the database are opened
     val identity = ServerIdentity.openOrCreate(config.configDir)
     val secrets = SecretBox.openOrCreate(config.configDir) // the secret key must exist from the first start
     val info = ServerInfo(name = "Lumaframe Server", version = readVersion(), serverId = identity.id)
@@ -133,14 +139,15 @@ fun main(args: Array<String>) {
     val admin = AdminService(UserAdminStore(db.dataSource), SetupStore(db.dataSource), auth)
     val profiles = ProfileService(ProfileStore(db.dataSource), SetupStore(db.dataSource), auth)
     val scans = startScans(db, setup.isCompleted())
-    val tasks = TaskScheduler(TaskStore(db.dataSource)) // task scheduler
+    val tasks = TaskScheduler(TaskStore(db.dataSource), maintenance = MaintenanceSettings(SetupStore(db.dataSource))) // task scheduler
     val (extensions, identification) = startBackground(db, config, scans, extensions(db, secrets, info, admin), tasks)
     val addons = addonServices(db, config, extensions, USER_AGENT.format(info.version), tasks) // before the tasks start
     val downloads = downloadServices(db, extensions, addons.installed, scans, tasks)
-    val catalog = catalogContext(db, config, extensions, identification, downloads) { admin.language() }
-    catalog.notifications?.let { registerNotifications(it, tasks, SetupStore(db.dataSource), config, catalog.live) }
+    val catalog = catalogContext(db, config, extensions, identification, downloads, language = { admin.language() })
+    catalog.notifications?.let { registerNotifications(it, tasks, SetupStore(db.dataSource), config, catalog.live, catalog.requests) }
     val updates = updateCheck(config, db, info.version, USER_AGENT.format(info.version), tasks) // before the scheduler starts
-    startTasks(tasks, catalog, accounts, HistoryCleanup(db.dataSource))
+    // The backup registers its task before the scheduler starts.
+    val backup = backupContext(db, config, info.version, tasks).also { startTasks(tasks, catalog, accounts, HistoryCleanup(db.dataSource)) }
     if (config.discovery) Discovery.start(config.port, info).also { Runtime.getRuntime().addShutdownHook(Thread(it::close)) }
     embeddedServer(Netty, port = config.port, host = config.bindAddress) {
         lumaframeApi(
@@ -149,7 +156,7 @@ fun main(args: Array<String>) {
             auth,
             context,
             setup to environment,
-            admin to adminContext(info, config, environment, db, tasks, updates),
+            admin to adminContext(info, config, environment, db, tasks, updates, webhooks(db, info, catalog), backup),
             profiles,
             scans,
             catalog,
@@ -169,6 +176,8 @@ private fun adminContext(
     db: Database,
     tasks: TaskScheduler,
     updates: UpdateCheck?,
+    webhooks: WebhookService,
+    backup: BackupContext,
 ) = AdminContext(
     info,
     environment,
@@ -178,6 +187,11 @@ private fun adminContext(
     databaseHealthy = db::isHealthy,
     events = ServerEventStore(db.dataSource).also { it.started(info.version) },
     update = { updates?.available() },
+    webhooks = webhooks,
+    backup = backup,
+    devices =
+        cz.klucon.lumaframe.server.storage
+            .DeviceStore(db.dataSource),
 )
 
 /** Live TV tasks (guide, nightly source check) and starting the scheduler. */
@@ -200,11 +214,12 @@ private fun startTasks(
         tasks.register(
             "live-check",
             TaskSchedule.Daily(LocalTime.of(LIVE_CHECK_HOUR, 0)),
+            heavy = true,
         ) { p -> EventText.of("task.live-check", "{count} sources", "count" to live.checker.checkAll(p::report)) }
     }
     // Intros and end credits: only new episodes, at most a few hours a day.
     catalog.extras?.let { extras ->
-        tasks.register("segments", TaskSchedule.Daily(LocalTime.of(SEGMENTS_HOUR, 0))) { p ->
+        tasks.register("segments", TaskSchedule.Daily(LocalTime.of(SEGMENTS_HOUR, 0)), heavy = true) { p ->
             extras.previews.cleanUp()
             val (files, found) = extras.scanner.scanAll(p::report)
             EventText.of("task.segments", "{episodes} episodes, {segments} segments found", "episodes" to files, "segments" to found)
@@ -215,6 +230,7 @@ private fun startTasks(
         tasks.register(
             "media-check",
             TaskSchedule.Daily(LocalTime.of(MEDIA_CHECK_HOUR, 0)),
+            heavy = true,
         ) { p ->
             val renames = r.checkAll(p::report)
             val writes = catalog.writeProposals?.checkAll() ?: 0
@@ -310,13 +326,14 @@ private fun catalogContext(
     identification: Identification,
     downloads: DownloadItems,
     language: () -> String,
+    transcodes: TranscodeManager? = transcodes(config),
 ) = CatalogContext(
     CatalogQueries(db.dataSource),
     ImageService(config.cacheDir, covers = EmbeddedCovers(config.cacheDir, config.ffmpeg)),
     language,
     HealthQueries(db.dataSource),
     UserDataStore(db.dataSource),
-    transcodes(config),
+    transcodes,
     config.ffprobe,
     FolderQueries(db.dataSource),
     QueueQueries(db.dataSource),
@@ -330,6 +347,8 @@ private fun catalogContext(
     books = BookQueries(db.dataSource),
     live = LiveTvContext.create(extensions, db.dataSource, config.ffmpeg, config.cacheDir, config.ffprobe),
     favorites = FavoriteStore(db.dataSource),
+    bookmarks = SceneBookmarkStore(db.dataSource),
+    phoneBackup = PhoneBackupStore(db.dataSource),
     notifications = NotificationStore(db.dataSource),
     lyrics = TrackLyrics(extensions, LyricsStore(db.dataSource), config.ffprobe),
     playlists = PlaylistStore(db.dataSource),
@@ -343,16 +362,13 @@ private fun catalogContext(
     subtitles = SubtitleService(extensions, SubtitleStore(db.dataSource), { SetupStore(db.dataSource).libraries() }),
     downloads = downloads,
     overrides = OverrideStore(db.dataSource),
+    metadataHistory = MetadataHistoryStore(db.dataSource),
+    libraryExport = LibraryExportQueries(db.dataSource),
+    offline = offline(transcodes, config, MaintenanceSettings(SetupStore(db.dataSource))::offlineAllowed),
     mediaWriter = mediaWriter(db, config),
     writePlans = WritePlanStore(db.dataSource),
     renamer = MediaRenamer(RenamePlanStore(db.dataSource)),
-    writeProposals =
-        WriteProposals(
-            mediaWriter(db, config),
-            WritePlanStore(db.dataSource),
-            RenamePlanStore(db.dataSource).proposals,
-            config.configDir.resolve("backups/media-manager"),
-        ),
+    writeProposals = writeProposals(db, config),
     renamePlans = RenamePlanStore(db.dataSource),
     libraryCheck =
         LibraryCheck(
@@ -388,25 +404,16 @@ private fun filmography(
             }
         }
 
-/** HLS transcoding when FFmpeg is available (jellyfin-ffmpeg in the image). */
-private fun transcodes(config: AppConfig): TranscodeManager? {
-    val features = FfmpegFeatures.detect(config.ffmpeg, HostEnvironment.detect().renderNodes)
-    if (features == null) {
-        LoggerFactory
-            .getLogger(
-                "cz.klucon.lumaframe.server",
-            ).warn("FFmpeg ({}) is not available – transcoding for browsers is disabled", config.ffmpeg)
-        return null
-    }
-    LoggerFactory.getLogger("cz.klucon.lumaframe.server").info(
-        "Transcoding for browsers: {}",
-        features.vaapiDevice?.let { "GPU (VAAPI $it)" } ?: "CPU (hardware acceleration not available)",
-    )
-    return TranscodeManager(features, config.cacheDir).also { m ->
-        m.start()
-        Runtime.getRuntime().addShutdownHook(Thread { m.stopAll() })
-    }
-}
+/** NFO and image proposals from the Media check. */
+private fun writeProposals(
+    db: Database,
+    config: AppConfig,
+) = WriteProposals(
+    mediaWriter(db, config),
+    WritePlanStore(db.dataSource),
+    RenamePlanStore(db.dataSource).proposals,
+    config.configDir.resolve("backups/media-manager"),
+)
 
 /** Change watching and technical analysis; new files are analysed right after the scan. */
 private fun startBackground(
@@ -417,7 +424,7 @@ private fun startBackground(
     tasks: TaskScheduler,
 ): Pair<ExtensionRegistry, Identification> {
     LibraryWatcher(scans, { SetupStore(db.dataSource).libraries() }).start()
-    tasks.register("library-scan", TaskSchedule.Every(LIBRARY_SCAN_MINUTES)) {
+    tasks.register("library-scan", TaskSchedule.Every(LIBRARY_SCAN_MINUTES), heavy = true) {
         val all = SetupStore(db.dataSource).libraries()
         all.forEach { scans.request(it.id) }
         EventText.of("task.library-scan", "{count} libraries", "count" to all.size)

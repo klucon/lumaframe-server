@@ -108,6 +108,7 @@ class InstalledAddons(
         return entry.manifest.domains.toSet() == old.manifest.domains.toSet() &&
             entry.manifest.points == old.manifest.points &&
             entry.manifest.publicStreams == old.manifest.publicStreams &&
+            entry.manifest.radio == old.manifest.radio &&
             entry.vastAds == old.vastAds &&
             entry.endpointKeys.toSet() == old.endpointKeys.toSet() &&
             entry.sandbox == old.sandbox

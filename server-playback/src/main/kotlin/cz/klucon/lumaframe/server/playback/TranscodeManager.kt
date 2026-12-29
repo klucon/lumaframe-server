@@ -70,6 +70,9 @@ class TranscodeManager(
 
     val available: Boolean get() = ffmpeg != null
 
+    /** Detected FFmpeg capabilities (shared with downloads for the road). */
+    val features: FfmpegFeatures? get() = ffmpeg
+
     /** GPU node when transcoding runs on it (VAAPI); null = CPU. */
     val hardwareDevice: String? get() = ffmpeg?.vaapiDevice
 

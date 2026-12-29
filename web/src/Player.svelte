@@ -12,10 +12,12 @@
   import ReportProblem from './ReportProblem.svelte'
   import CastPicker from './CastPicker.svelte'
   import { localPlayer } from './remote.svelte.js'
+  import TogetherDialog from './TogetherDialog.svelte'
+  import { together, reportLocal, togetherReady, inRoom } from './together.svelte.js'
   import { PlaybackHealth } from './playbackHealth.js'
   import { pauseAudio } from './audio.svelte.js'
   pauseAudio() // video and spoken word do not play over each other
-  import { mediaSummary } from './i18n.js'
+  import { mediaSummary, clock } from './i18n.js'
 
   /** [host] = the element that stays when moving to the next episode (full screen does not end); [admin] may change marks. */
   let { tx, id, fileId = null, start = null, host = null, admin = false } = $props()
@@ -232,6 +234,8 @@
   let mutedAutoplay = $state(false)
   async function startPlayback() {
     if (!video || !video.paused) return
+    // Watching together: the room decides whether it plays (a paused room stays paused for a newcomer).
+    if (inRoom(id)) return togetherReady()
     try {
       await video.play()
     } catch (e) {
@@ -256,19 +260,33 @@
   }
 
   // The position over the whole title: the part start + the time in the part; the duration = the sum of parts (otherwise the single file duration).
+  // Scene bookmark: the place in the whole title; the preview only for a title in one file.
+  let bookmarked = $state('')
+  async function addBookmark() {
+    const [positionMs] = position()
+    try {
+      await api.addBookmark(id, { positionMs, fileId: timeline ? null : file.id })
+      bookmarked = tx.bookmarks.added.replace('{t}', clock(positionMs))
+    } catch (e) {
+      bookmarked = e.message ?? String(e)
+    }
+    setTimeout(() => (bookmarked = ''), 3000)
+  }
+
   function position() {
     const offset = (timeline && part ? timeline.offsets[part] : 0) + (hlsInfo?.mode === 'remux' ? hlsInfo.startMs : 0)
     const total = timeline?.total ?? (group.files.length === 1 ? video.duration * 1000 : null)
     return [Math.round(offset + video.currentTime * 1000), total ? Math.round(total) : null]
   }
 
-  async function save(force = false) {
+  // state = playing | paused | stopped for webhook events on the server.
+  async function save(force = false, state = undefined) {
     if (!video || !Number.isFinite(video.duration) || video.currentTime < 1) return
     const now = Date.now()
     if (!force && now - lastSaved < 10000) return
     lastSaved = now
     try {
-      await api.progress(id, ...position(), playbackStats())
+      await api.progress(id, ...position(), playbackStats(), state ?? (video.paused ? 'paused' : 'playing'))
     } catch {
       // saving the position is not critical; it is tried at the next step
     }
@@ -418,6 +436,7 @@
   }
   // Play on another device: the TV continues from where the browser is; the browser stops.
   let casting = $state(false)
+  let togetherOpen = $state(false)
   function openCast() {
     video?.pause()
     casting = true
@@ -521,7 +540,7 @@
     clearTimeout(frameTimer)
     clearTimeout(seekTimer)
     clearInterval(timer)
-    save(true)
+    save(true, 'stopped')
     stopHls()
   })
   syncQueue(id)
@@ -536,6 +555,14 @@
     <button class="link" onclick={() => history.back()}>← {tx.play.back}</button>
     <strong>{#if detail?.seriesTitle}{detail.seriesTitle} · {/if}{title}</strong>
     {#if group?.label}<span class="badge">{group.label}</span>{/if}
+    {#if together.code}
+      <button class="badge together-badge" onclick={() => (togetherOpen = true)} title={tx.together.title}>
+        <Icon name="users" size={14} /> {together.code} · {together.room?.members.length ?? 1}
+      </button>
+      {#if together.room?.by && ['play', 'pause', 'seek', 'join', 'leave'].includes(together.room.action)}
+        <span class="muted small" role="status">{tx.together.actions[together.room.action].replace('{name}', together.room.by)}</span>
+      {/if}
+    {/if}
     {#if group && group.files.length > 1 && part !== null}<span class="muted small">{tx.play.partOf.replace('{n}', part + 1).replace('{total}', group.files.length)}</span>{/if}
     {#if queue.index >= 0}
       <span class="queue-nav">
@@ -592,9 +619,10 @@
       onplaying={onPlaying}
       onwaiting={onWaiting}
       onseeking={() => (seeking = true)}
-      onseeked={() => (seeking = false)}
+      onseeked={() => { seeking = false; reportLocal('seek') }}
       ontimeupdate={timeUpdate}
-      onpause={() => save(true)}
+      onplay={() => { save(true, 'playing'); reportLocal('play') }}
+      onpause={() => { save(true, 'paused'); reportLocal('pause') }}
       onended={ended}
       onerror={failed}
       crossorigin="use-credentials"
@@ -608,12 +636,14 @@
       <PlayerControls {tx} {video} container={host ?? stage} {chapters} {details} {health} reportTitle={problemTitle} hasNext={!!upNext} onNext={playNext} bind:sleepAfterVideo
         {audioTracks} {audioIndex} onAudio={chooseAudio} {quality} onQuality={chooseQuality} {cue} onCue={setCue}
         preview={previewUrl} {skipOffer} offset={fileOffset / 1000} total={hlsInfo?.mode === 'remux' ? fileLength / 1000 : 0} onSeek={hlsInfo?.mode === 'remux' ? (s) => seekFile(s * 1000) : null} {segments} onSegment={admin && detail?.item.kind === 'episode' ? setSegment : null}
-        onList={detail?.seriesId ? () => (listOpen = !listOpen) : null} listLabel={tx.player.episodeList} {listOpen} onCast={openCast} />
+        onList={detail?.seriesId ? () => (listOpen = !listOpen) : null} listLabel={tx.player.episodeList} {listOpen} onCast={openCast} onTogether={() => (togetherOpen = true)} onBookmark={addBookmark} />
+      {#if bookmarked}<p class="player-toast" role="status">{bookmarked}</p>{/if}
       {#if detail?.seriesId}<EpisodePanel {tx} {detail} bind:open={listOpen} onSelect={selectEpisode} />{/if}
     {/if}
     </div>
   {:else if detail}
     <p class="muted">{tx.play.noFile}</p>
   {/if}
+  {#if togetherOpen}<TogetherDialog {tx} itemId={id} position={castPosition} onclose={() => (togetherOpen = false)} />{/if}
   {#if casting}<CastPicker {tx} itemId={id} position={castPosition} onsent={() => save(true)} onclose={() => (casting = false)} />{/if}
 </section>

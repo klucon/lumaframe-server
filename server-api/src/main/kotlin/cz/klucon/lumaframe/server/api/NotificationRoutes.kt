@@ -25,7 +25,8 @@ import kotlinx.serialization.Serializable
 data class NotificationResponse(
     val id: Long,
     /**
-     * new-episode, downloaded, download-failed, disk-low, task-failed, live-outage, recorded, recording-failed;
+     * new-episode, downloaded, download-failed, disk-low, folder-missing, task-failed, live-outage, recorded, recording-failed,
+     * request-new, request-answered;
      * the client skips an unknown kind.
      */
     val kind: String,
@@ -38,6 +39,10 @@ data class NotificationResponse(
     val itemId: Long?,
     val at: String,
     val read: Boolean,
+    /** Without a title: the library to open (sorted by date added), e.g. where an add-on downloaded files. */
+    val libraryId: Long?,
+    /** Without a title: the add-on whose page opens (a failed download), administrators only. */
+    val extensionId: String?,
 )
 
 @Serializable
@@ -71,7 +76,18 @@ internal fun Route.notificationRoutes(
         val libraries = profiles.visibleLibraries(session).map { it.id }
         val items =
             store.list(NotificationReader(session.user.id, session.profileId, seesServer(session), libraries)).map {
-                NotificationResponse(it.id, it.kind.code, it.subject, it.detail, it.amount, it.itemId, it.at.toString(), it.read)
+                NotificationResponse(
+                    it.id,
+                    it.kind.code,
+                    it.subject,
+                    it.detail,
+                    it.amount,
+                    it.itemId,
+                    it.at.toString(),
+                    it.read,
+                    it.link.libraryId?.takeIf { id -> id in libraries },
+                    it.link.extensionId,
+                )
             }
         call.respond(NotificationsResponse(items.count { !it.read }, items))
     }

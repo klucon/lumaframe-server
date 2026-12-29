@@ -10,6 +10,7 @@ import cz.klucon.lumaframe.server.extensions.ServerOptions
 import cz.klucon.lumaframe.server.extensions.external.AddonEndpoint
 import cz.klucon.lumaframe.server.extensions.external.AddonProviderFailure
 import cz.klucon.lumaframe.server.storage.EventText
+import cz.klucon.lumaframe.server.storage.LiveAudio
 import cz.klucon.lumaframe.server.storage.LiveChannel
 import cz.klucon.lumaframe.server.storage.LiveChannelSource
 import cz.klucon.lumaframe.server.storage.LiveProgramme
@@ -47,15 +48,19 @@ class LiveTvService(
     private val registry: ExtensionRegistry,
     val store: LiveTvStore,
 ) {
-    /** Enabled live TV add-ons; [installed] = disabled ones too (provider swap – the old one is often disabled). */
-    fun addons(installed: Boolean = false): List<LiveAddon> =
-        registry
-            .list()
-            .filter { ExtensionPoint.LIVE_TV in it.manifest.points }
-            .filter { installed || (it.enabled && registry.external(it.manifest.id) != null) }
-            .map { LiveAddon(it.manifest.id, it.manifest.name) }
+    /**
+     * Enabled live TV add-ons; [installed] = disabled ones too (provider swap – the old one is often disabled).
+     * [radio] = the internet radio add-ons instead (the Radio library); live TV never sees them.
+     */
+    fun addons(
+        installed: Boolean = false,
+        radio: Boolean = false,
+    ): List<LiveAddon> =
+        registry.liveAddons(installed).filter { it.manifest.radio == radio }.map { LiveAddon(it.manifest.id, it.manifest.name) }
 
-    private fun addon(id: String): String = requireNotNull(addons().firstOrNull { it.id == id }) { "The live TV add-on is not allowed" }.id
+    // The add-on's own administration (categories, channel sync) serves live TV and radio add-ons alike.
+    private fun addon(id: String): String =
+        requireNotNull(registry.liveAddons(false).firstOrNull { it.manifest.id == id }) { "The live TV add-on is not allowed" }.manifest.id
 
     /** Loads the category list from the provider; returns their count. */
     fun syncCategories(addonId: String): Int {
@@ -249,6 +254,7 @@ class LiveTvService(
                 text("logo")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.take(MAX_URL),
                 text("epgId")?.take(MAX_NAME),
                 StationKeys.separator(name),
+                audio(),
             )
         }
     }
@@ -272,6 +278,15 @@ class LiveTvService(
         const val MAX_PROGRAMMES = 2_000
         val USER_AGENT = Regex("^[\\x20-\\x7E]{1,200}$")
         val PROTOCOLS = setOf("ts", "hls", "file")
+        private val CODEC = Regex("[a-z0-9+.-]{1,16}")
+        private const val MAX_BITRATE = 20_000
+
+        /** Radio (big test 28. 12.): `codec` and `bitrate` (kb/s) of a channel, when the add-on knows them. */
+        private fun JsonObject.audio(): LiveAudio? {
+            val codec = text("codec")?.lowercase()?.takeIf { CODEC.matches(it) }
+            val bitrate = (this["bitrate"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..MAX_BITRATE }
+            return if (codec == null && bitrate == null) null else LiveAudio(codec, bitrate)
+        }
 
         fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
@@ -283,3 +298,9 @@ class LiveTvService(
         }
     }
 }
+
+/** Live TV and radio add-ons; [installed] = disabled ones too. */
+private fun ExtensionRegistry.liveAddons(installed: Boolean) =
+    list()
+        .filter { ExtensionPoint.LIVE_TV in it.manifest.points }
+        .filter { installed || (it.enabled && external(it.manifest.id) != null) }

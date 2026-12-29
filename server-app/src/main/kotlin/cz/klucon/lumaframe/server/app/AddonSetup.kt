@@ -100,14 +100,24 @@ internal fun downloadServices(
 ): DownloadItems {
     val store = AddonItemStore(db.dataSource)
     val items = DownloadItems(extensions, store) { SetupStore(db.dataSource).libraries() }
-    val runner =
-        DownloadRunner(extensions, items, store, { folders ->
-            val paths = folders.map { Path.of(it) }
-            SetupStore(db.dataSource)
-                .libraries()
-                .filter { lib -> lib.libraryFolders.any { f -> paths.any { it.startsWith(Path.of(f)) } } }
-                .forEach { scans.request(it.id) }
-        }, onResults = { addon, results -> notifyDownloads(NotificationStore(db.dataSource), addon, results) })
+
+    // The libraries with a folder of the add-on (a download is scanned there and its notification leads there).
+    fun librariesOf(folders: List<String>): List<Long> {
+        val paths = folders.map { Path.of(it) }
+        return SetupStore(db.dataSource)
+            .libraries()
+            .filter { lib -> lib.libraryFolders.any { f -> paths.any { it.startsWith(Path.of(f)) } } }
+            .map { it.id }
+    }
+    lateinit var runner: DownloadRunner
+    runner =
+        DownloadRunner(extensions, items, store, { folders -> librariesOf(folders).forEach(scans::request) }, onResults = {
+            id,
+            addon,
+            results,
+            ->
+            notifyDownloads(NotificationStore(db.dataSource), addon, results, id, librariesOf(runner.folders(id)).firstOrNull())
+        })
     installed?.runtime?.folders = runner::folders
     tasks.register("downloads", TaskSchedule.Every(DOWNLOAD_MINUTES)) { p ->
         runner.run(p).let {

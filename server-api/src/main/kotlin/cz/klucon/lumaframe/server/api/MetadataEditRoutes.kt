@@ -13,6 +13,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -35,6 +36,8 @@ data class EditableFieldResponse(
     val source: String?,
     /** The field is edited manually (can be reverted). */
     val overridden: Boolean,
+    /** The field is locked: scans and add-ons do not change it; reverting unlocks it. */
+    val locked: Boolean = false,
 )
 
 @Serializable
@@ -52,8 +55,14 @@ data class MetadataEditRequest(
     val fields: Map<String, String>,
 )
 
+/** Fields to lock with their current values; empty = all fields that have a value. */
+@Serializable
+data class MetadataLockRequest(
+    val fields: List<String> = emptyList(),
+)
+
 /** Editable fields and their type. */
-private val EDITABLE =
+internal val EDITABLE =
     linkedMapOf(
         "title" to "text",
         "originalTitle" to "text",
@@ -85,17 +94,18 @@ internal fun Route.metadataEditRoutes(
         val detail = call.parameters["id"]?.toLongOrNull()?.let(catalog.queries::detail)
         if (detail == null) return@get call.respondProblem(HttpStatusCode.NotFound, "not-found", "The item does not exist", "item")
         val manual = overrides.get(detail.summary.id)
+        val locked = overrides.locked(detail.summary.id)
         call.respond(
             MetadataEditResponse(
                 detail.summary.id,
                 detail.summary.kind,
-                EDITABLE.map { (name, type) -> editable(detail, name, type, name in manual) },
+                EDITABLE.map { (name, type) -> editable(detail, name, type, name in manual).copy(locked = name in locked) },
                 Genres.CANONICAL.keys.map { GenreResponse(it, catalog.genreName(it, it)) },
             ),
         )
     }
     put("/api/v1/admin/items/{id}/metadata") {
-        auth.requireAdmin(call) ?: return@put
+        val admin = auth.requireAdmin(call) ?: return@put
         val id = call.parameters["id"]?.toLongOrNull() ?: return@put call.respond(HttpStatusCode.NotFound)
         val body = call.receiveOrNull<MetadataEditRequest>() ?: return@put
         val clean = body.fields.mapValues { (name, json) -> normalize(name, json) }
@@ -109,7 +119,7 @@ internal fun Route.metadataEditRoutes(
                 mapOf("field" to bad.joinToString()),
             )
         }
-        val saved = overrides.set(id, clean.mapValues { it.value!! })
+        val saved = overrides.set(id, clean.mapValues { it.value!! }, admin.user.id)
         if (saved) {
             call.respond(
                 HttpStatusCode.NoContent,
@@ -118,17 +128,59 @@ internal fun Route.metadataEditRoutes(
             call.respondProblem(HttpStatusCode.NotFound, "not-found", "The item does not exist", "item")
         }
     }
+    metadataLockRoutes(catalog, overrides, auth)
+    catalog.metadataHistory?.let { metadataHistoryRoutes(it, overrides, auth) }
     delete("/api/v1/admin/items/{id}/metadata/{field}") {
-        auth.requireAdmin(call) ?: return@delete
+        val admin = auth.requireAdmin(call) ?: return@delete
         val id = call.parameters["id"]?.toLongOrNull()
         val field = call.parameters["field"].orEmpty()
-        val removed = id != null && overrides.remove(id, field)
+        val removed = id != null && overrides.remove(id, field, admin.user.id)
         if (removed) {
             call.respond(
                 HttpStatusCode.NoContent,
             )
         } else {
             call.respondProblem(HttpStatusCode.NotFound, "not-found", "The field is not edited manually", "metadata-field")
+        }
+    }
+}
+
+/** Metadata lock: pin current values, unlock. */
+private fun Route.metadataLockRoutes(
+    catalog: CatalogContext,
+    overrides: OverrideStore,
+    auth: AuthService,
+) {
+    post("/api/v1/admin/items/{id}/metadata/lock") {
+        val admin = auth.requireAdmin(call) ?: return@post
+        val detail =
+            call.parameters["id"]?.toLongOrNull()?.let(catalog.queries::detail)
+                ?: return@post call.respondProblem(HttpStatusCode.NotFound, "not-found", "The item does not exist", "item")
+        val body = call.receiveOrNull<MetadataLockRequest>() ?: return@post
+        val unknown = body.fields.filterNot { it in EDITABLE }
+        if (unknown.isNotEmpty()) {
+            return@post call.respondProblem(
+                HttpStatusCode.BadRequest,
+                "invalid-request",
+                "Unknown field ${unknown.joinToString()}",
+                "metadata-field",
+                mapOf("field" to unknown.joinToString()),
+            )
+        }
+        val names = body.fields.ifEmpty { EDITABLE.keys.toList() }
+        // Only fields with a value can be pinned; an empty field has nothing to protect.
+        val values = names.mapNotNull { name -> currentValue(detail, name)?.let { name to it.toString() } }.toMap()
+        overrides.lock(detail.summary.id, values, admin.user.id)
+        call.respond(HttpStatusCode.NoContent)
+    }
+    delete("/api/v1/admin/items/{id}/metadata/{field}/lock") {
+        val admin = auth.requireAdmin(call) ?: return@delete
+        val id = call.parameters["id"]?.toLongOrNull()
+        val field = call.parameters["field"].orEmpty()
+        if (id != null && overrides.unlock(id, field, admin.user.id)) {
+            call.respond(HttpStatusCode.NoContent)
+        } else {
+            call.respondProblem(HttpStatusCode.NotFound, "not-found", "The field is not locked", "metadata-field")
         }
     }
 }
@@ -169,7 +221,7 @@ private fun currentValue(
     }
 
 /** Validates and normalises the value by the field type; null = invalid. */
-private fun normalize(
+internal fun normalize(
     name: String,
     json: String,
 ): String? {

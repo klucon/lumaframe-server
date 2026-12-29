@@ -75,6 +75,12 @@ class LibraryService(
         return store.updateLibrary(id, cleanName, type, paths)
     }
 
+    /** Vault: the library is hidden behind the vault PIN. Returns null if the library does not exist. */
+    fun setVault(
+        id: Long,
+        vault: Boolean,
+    ): Library? = if (store.setVault(id, vault)) list().firstOrNull { it.id == id } else null
+
     /** Library metadata language: a code from [MetadataLocale.LANGUAGES], empty = server default. */
     fun setMetadataLanguage(
         id: Long,

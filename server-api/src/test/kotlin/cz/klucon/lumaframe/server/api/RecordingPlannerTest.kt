@@ -76,7 +76,7 @@ class RecordingPlannerTest {
             state: RecordState?,
         ) = programmeActions(start.plusSeconds(from), start.plusSeconds(to), false, start, state).map { it.id }
         val off = RecordState(recorded = false, repeated = false)
-        assertEquals(listOf("remind", "record", "record-all", "search", "info"), ids(60, 120, off))
+        assertEquals(listOf("remind", "evening-add", "record", "record-all", "search", "info"), ids(60, 120, off))
         assertEquals(listOf("watch", "record-cancel", "record-all-cancel", "search", "info"), ids(-60, 60, RecordState(true, true)))
         assertEquals(listOf("search", "info"), ids(-120, -60, off), "a finished programme cannot be recorded")
         assertEquals(listOf("watch", "record", "favorite-add", "info"), stationActions(false, off).map { it.id })

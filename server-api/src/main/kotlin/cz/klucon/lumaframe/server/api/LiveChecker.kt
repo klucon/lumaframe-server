@@ -77,9 +77,17 @@ class LiveChecker(
         val sources = stations.all(service.addons().map { it.id }).flatMap { it.sources }.filter { !it.missing }
         log.info("Checking live TV sources: {} sources", sources.size)
         val results = LiveCheckResults(::save)
+        val retry = mutableListOf<LiveChannel>()
         sources.forEachIndexed { i, source ->
             onProgress(i, sources.size)
-            checkAndWait(source, manual = false)?.let { results.add(source, it) }
+            checkAndWait(source, manual = false)?.let { if (it.status == OK) results.add(source, it) else retry += source }
+        }
+        // A short provider outage must not mark a channel off air for a whole day: a failed source is tried once more at the end.
+        retry.forEach { source ->
+            checkAndWait(source, manual = false)?.let { result ->
+                if (result.status != OK) log.info("Live TV source {} ({}) failed twice: {}", source.name, source.id, result.status)
+                results.add(source, result)
+            }
         }
         val suspicious = results.finish()
         log.info("Live TV source check finished")
@@ -139,5 +147,6 @@ class LiveChecker(
 
     private companion object {
         const val PAUSE_MS = 8_000L
+        const val OK = "ok"
     }
 }

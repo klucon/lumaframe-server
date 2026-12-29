@@ -32,6 +32,8 @@
     /** Favourite channel: true / false and toggling; null = no heart. */
     favorite = null,
     onFavorite = () => {},
+    /** Scene bookmark at the current place; null = not offered (live TV). */
+    onBookmark = null,
     audioTracks = [],
     audioIndex = 0,
     onAudio = () => {},
@@ -77,6 +79,7 @@
     onSegment = null,
     /** Play on another device; null = do not offer. */
     onCast = null,
+    onTogether = null,
   } = $props()
   const QUALITIES = [0, 1920, 1280, 854]
 
@@ -404,12 +407,14 @@
       !live && ['speed', value(tx.player.speed, `${rate}×`), () => (menu = 'speed'), false],
       ['moon', value(tx.player.sleep, sleepLabel), () => (menu = 'sleep'), !!sleepLabel],
       favorite !== null && ['heart', tx.favorites.station, onFavorite, favorite],
+      onBookmark && ['bookmark', tx.bookmarks.add, onBookmark, false],
       onProgrammePanel && ['guide', value(tx.player.programmePanel, programmePanel ? tx.player.on : tx.player.off), onProgrammePanel, programmePanel],
       onSegment && ['edit', tx.player.marks, () => (menu = 'segments'), false],
       ['info', tx.player.info, () => (menu = 'info'), false],
       ['fit', value(tx.player.fit, tx.player.fits[fit]), cycleFit, false],
       pipAvailable && ['pip', tx.player.pip, pip, false],
       onCast && ['cast', tx.cast.button, onCast, false],
+      onTogether && ['users', tx.together.title, onTogether, false],
     ].filter(Boolean),
   )
   function value(label, now) {
@@ -583,6 +588,7 @@
       {@render tool('fit', `${tx.player.fit}: ${tx.player.fits[fit]}`, 'Z', cycleFit, fit !== 'contain')}
       {#if pipAvailable}{@render tool('pip', tx.player.pip, 'P', pip)}{/if}
       {#if onCast}{@render tool('cast', tx.cast.button, '', onCast)}{/if}
+      {#if onTogether}{@render tool('users', tx.together.title, '', onTogether)}{/if}
       {@render tool('keyboard', tx.player.keys, '?', () => open('keys'), false, 'keys')}
       {@render tool(fullscreen ? 'shrink' : 'expand', tx.player.fullscreen, 'F', toggleFullscreen)}
       {/if}

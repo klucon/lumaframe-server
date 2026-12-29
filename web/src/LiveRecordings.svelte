@@ -9,6 +9,10 @@
   let { tx, channels, who = false } = $props()
   const t = $derived(tx.recordings)
   const KEEP = [1, 3, 5, 10, 20]
+  const AGES = [1, 3, 7, 14, 30, 60, 90, 180, 365]
+  const rule = (r, change) => api.live.setRecordingRule(r.id, { keep: r.keep ?? null, maxAgeDays: r.maxAgeDays ?? null, watchedAgeDays: r.watchedAgeDays ?? null, ...change })
+  // Value of an age select: '' = server default (null), 0 = never, N days.
+  const age = (v) => (v === '' ? null : Number(v))
   let data = $state(null)
   let error = $state('')
   const byId = $derived(Object.fromEntries((channels ?? []).map((c) => [c.id, c])))
@@ -84,11 +88,20 @@
           {@render logo(r.channelId, byId[r.channelId]?.name)}
           <div class="live-reminder-text"><strong>{r.title}</strong><span class="muted small">{byId[r.channelId]?.name ?? tx.live.unknownChannel}{@render by(r)}</span></div>
           <label class="small rec-keep">{t.keep}
-            <select value={r.keep ?? 0} onchange={(e) => run(() => api.live.setRecordingRule(r.id, Number(e.currentTarget.value) || null))}>
+            <select value={r.keep ?? 0} onchange={(e) => run(() => rule(r, { keep: Number(e.currentTarget.value) || null }))}>
               <option value={0}>{t.keepAll}</option>
               {#each [...new Set([...KEEP, ...(r.keep ? [r.keep] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>{t.keepLast.replace('{n}', n)}</option>{/each}
             </select>
           </label>
+          {#each [['maxAgeDays', t.maxAge], ['watchedAgeDays', t.watchedAge]] as [key, label] (key)}
+            <label class="small rec-keep">{label}
+              <select value={r[key] ?? ''} onchange={(e) => run(() => rule(r, { [key]: age(e.currentTarget.value) }))}>
+                <option value="">{t.ageDefault}</option>
+                <option value={0}>{t.ageNever}</option>
+                {#each [...new Set([...AGES, ...(r[key] ? [r[key]] : [])])].sort((a, b) => a - b) as n (n)}<option value={n}>{t.ageDays.replace('{n}', n)}</option>{/each}
+              </select>
+            </label>
+          {/each}
           <button class="button" onclick={() => dropRule(r)}><Icon name="close" size={16} />{t.cancel}</button>
         </li>
       {/each}

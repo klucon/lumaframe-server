@@ -62,10 +62,12 @@
       settings = [...settings]
     }
   }
+  // Where a notification leads (big test 27. 12.): a title, the library of a download (newest first), the add-on page.
+  const linkOf = (n) => (n.itemId ? `#/item/${n.itemId}` : n.libraryId ? `#/library/${n.libraryId}?sort=added` : n.extensionId && admin ? `#/admin/extensions/${encodeURIComponent(n.extensionId)}` : null)
   function follow(n) {
     open = false
     // The admin overview only for an administrator main profile; for others only the menu closes.
-    if (!n.itemId && admin) onadmin?.()
+    if (!linkOf(n) && admin) onadmin?.()
   }
   load()
   $effect(() => {
@@ -100,7 +102,7 @@
         <ul>
           {#each shown as n (n.id)}
             <li class:unread={!n.read}>
-              <a href={n.itemId ? '#/item/' + n.itemId : location.hash || '#/'} onclick={(e) => { if (!n.itemId) e.preventDefault(); follow(n) }}>
+              <a href={linkOf(n) ?? (location.hash || '#/')} onclick={(e) => { if (!linkOf(n)) e.preventDefault(); follow(n) }}>
                 <strong>{n.title}</strong>
                 {#if n.text}<span>{n.text}</span>{/if}
                 <small class="muted">{when(n.at)}</small>

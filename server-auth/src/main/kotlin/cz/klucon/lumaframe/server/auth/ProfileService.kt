@@ -42,7 +42,12 @@ class ProfileService(
     private val setupStore: SetupStore,
     private val auth: AuthService,
     private val hasher: PasswordHasher = PasswordHasher(),
+    /** Vault libraries are visible only to a session that unlocked them. */
+    val vault: VaultService = VaultService(setupStore, hasher),
 ) {
+    /** The Radio library follows the internet radio add-ons (big test 28. 12.). */
+    val radio = RadioLibrary(setupStore)
+
     /** Playback preferences of the active profile. */
     val preferences = PreferenceService(store.preferences)
 
@@ -147,19 +152,17 @@ class ProfileService(
 
     fun storedAccountAccess(userId: Long): LibraryAccess = store.accountAccess(userId)
 
-    /** Libraries visible in the session: account ∩ active profile. */
-    fun visibleLibraries(session: AuthenticatedSession): List<Library> {
+    /** Libraries visible in the session: account ∩ active profile; vault ones only once unlocked, or with [includeVault]. */
+    fun visibleLibraries(
+        session: AuthenticatedSession,
+        includeVault: Boolean = false,
+    ): List<Library> {
         val account = accountAccess(session.user)
         val profile = session.profileId?.let { store.find(session.user.id, it) }
-        val access =
-            if (profile ==
-                null
-            ) {
-                account
-            } else {
-                account.intersect(LibraryAccess(profile.allLibraries, profile.libraryIds))
-            }
-        return setupStore.libraries().filter { access.allows(it.id) }
+        val access = if (profile == null) account else account.intersect(LibraryAccess(profile.allLibraries, profile.libraryIds))
+        val libraries = setupStore.libraries().filter { access.allows(it.id) }
+        val hide = !includeVault && libraries.any { it.vault } && !vault.isUnlocked(session)
+        return if (hide) libraries.filter { !it.vault } else libraries
     }
 
     /** VOD is a library: access = a visible library of the VOD type. */
@@ -198,9 +201,13 @@ class ProfileService(
         return access
     }
 
-    private companion object {
+    internal companion object {
         const val MAX_PROFILES = 10
         const val MAX_NAME = 40
         val PIN = Regex("^[0-9]{4,8}$")
     }
 }
+
+/** The session could unlock a vault: it has access to a vault library and the vault PIN is set. */
+fun ProfileService.vaultAvailable(session: AuthenticatedSession): Boolean =
+    visibleLibraries(session, includeVault = true).any { it.vault } && vault.hasPin()

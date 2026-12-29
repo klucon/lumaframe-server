@@ -271,6 +271,20 @@ class InstalledAddonsTest {
     }
 
     @Test
+    fun radioOnlyForLiveTv() {
+        val root = Files.createTempDirectory("lumaframe-addon-radio")
+        val keys = Files.createDirectory(root.resolve("keys"))
+        val zip = archive()
+        val live = """{"key":"server","type":"url","required":true,"env":"ADDON_SERVER"}"""
+        val descriptor = assertNotNull(sign(keys, zip, api = 2, points = "\"live-tv\"", extra = live).verify(keys))
+        // Internet radio (liveKind radio, big test 28. 12.): only live TV add-ons
+        val radio = ""","liveKind":"radio""""
+        assertEquals(false, descriptor.manifest.radio)
+        assertEquals(true, sign(keys, zip, api = 2, points = "\"live-tv\"", extra = live, top = radio).verify(keys)?.manifest?.radio)
+        assertNull(sign(keys, zip, api = 2, top = radio).verify(keys), "liveKind radio only with live-tv")
+    }
+
+    @Test
     fun protocol2LiveTvAndServerUrl() {
         val root = Files.createTempDirectory("lumaframe-addon-live")
         val keys = Files.createDirectory(root.resolve("keys"))

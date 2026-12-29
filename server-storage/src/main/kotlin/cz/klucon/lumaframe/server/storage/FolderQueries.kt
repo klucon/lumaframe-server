@@ -35,6 +35,9 @@ class FolderQueries(
     /** The photo timeline. */
     val timeline = PhotoTimelineQueries(dataSource)
 
+    /** Memories in photos. */
+    val memories = PhotoMemoriesQueries(dataSource)
+
     /**
      * Contents of the folder [path]: subfolders (sorted by name) and files. [recursive] = files from all
      * subfolders too (for example all videos of a channel). Files from the newest, paged through [offset] and [limit].

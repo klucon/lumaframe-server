@@ -172,10 +172,12 @@ private fun Route.systemActivityRoute(catalog: CatalogContext) {
         call.respond(
             SystemActivityResponse(
                 catalog.playing.current().size,
-                catalog.live
-                    ?.streams
-                    ?.active()
-                    ?.size ?: 0,
+                (
+                    catalog.live
+                        ?.streams
+                        ?.active()
+                        ?.size ?: 0
+                ) + (catalog.live?.radio?.active() ?: 0),
             ),
         )
     }

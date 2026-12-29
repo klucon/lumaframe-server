@@ -44,7 +44,8 @@ class LastAdminException : IllegalStateException("At least one active administra
 class UserAdminStore(
     private val dataSource: DataSource,
 ) {
-    private companion object {
+    companion object {
+        /** The session id in the admin = the start of the token hash. */
         const val SESSION_ID_LENGTH = 16
     }
 

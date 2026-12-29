@@ -28,4 +28,13 @@ class LiveProbeTest {
         val ended = seconds(1.0 to 1.0, 3.0 to 3.0)
         assertEquals("stall", LiveProbe.evaluate(ended, 4_000), "the stream ended (FFmpeg ended early)")
     }
+
+    @Test
+    fun lateHlsSegmentIsStillStreaming() {
+        // HLS with 6 s segments (Eurosport 1, 27. 12. 2026): one segment came late, the source streams smoothly.
+        val late = seconds(0.7 to 14.0, 3.7 to 14.0, 9.8 to 20.0, 15.8 to 20.0, 21.8 to 24.0, 24.8 to 24.0)
+        assertEquals("ok", LiveProbe.evaluate(late, 25_000))
+        val stopped = seconds(0.7 to 14.0, 3.7 to 14.0, 9.8 to 20.0, 15.8 to 20.0, 24.8 to 20.0)
+        assertEquals("stall", LiveProbe.evaluate(stopped, 25_000), "one segment in 21 s is not streaming")
+    }
 }

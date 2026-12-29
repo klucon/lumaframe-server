@@ -37,7 +37,10 @@ fun Route.hlsRoutes(
     val manager = catalog.transcodes ?: return
     post("/api/v1/files/{id}/hls") {
         val session = auth.requireSessionWithCsrf(call) ?: return@post
-        val body = call.receiveOrNull<PlaybackRequest>()?.withProfileLanguage { profiles.preferences.get(session) } ?: return@post
+        val body =
+            call.receiveOrNull<PlaybackRequest>()?.withProfileLanguage { profiles.preferences.get(session) }?.let {
+                call.deviceAdjusted(catalog.devices, it)
+            } ?: return@post
         val visible = profiles.visibleLibraries(session).map { it.id }.toSet()
         val fileId = call.parameters["id"]?.toLongOrNull()
         val path = fileId?.let { catalog.queries.filePath(it) }?.takeIf { it.first in visible }?.second

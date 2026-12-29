@@ -16,12 +16,32 @@
   import { playQueue } from './queue.svelte.js'
   import { audio, playAudiobook, playMusic } from './audio.svelte.js'
   import { plural, clock, duration, mediaSummary } from './i18n.js'
+  import Bookmarks from './Bookmarks.svelte'
   import { versionGroups } from './media.js'
   import SubtitleSearch from './SubtitleSearch.svelte'
+  import MetadataEditor from './MetadataEditor.svelte'
 
   let { tx, id, admin = false, libraries = [], vodSources = [], vodAddons = [], copies = [] } = $props()
   // Subtitles from add-ons: a window for the video file, administrators only.
   let subsFor = $state(null)
+  // Title administration from the menu ⋯ (big test 27. 12.): the metadata editor, its history or subtitles.
+  let editMeta = $state(null)
+  let techOpen = $state(false)
+  let techBox = $state()
+  function adminRequest() {
+    const want = JSON.parse(sessionStorage.getItem('lumaframe.itemAdmin') ?? 'null')
+    if (!want || want.id !== id || !detail || (!admin && want.open !== 'media')) return
+    sessionStorage.removeItem('lumaframe.itemAdmin')
+    if (want.open === 'media') {
+      techOpen = true
+      setTimeout(() => techBox?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    } else if (want.open === 'subtitles') subsFor = detail.files.find((f) => f.mediaInfo) ?? detail.files[0] ?? null
+    else editMeta = want.open === 'history' ? 'history' : 'fields'
+  }
+  $effect(() => {
+    if (detail) adminRequest()
+  })
+  const say = (text) => window.dispatchEvent(new CustomEvent('lf-say', { detail: text }))
   let detail = $state(null)
   let error = $state('')
   let matchedVod = $state([])
@@ -106,6 +126,8 @@
   // Video plays in the video player; spoken word in the audio player.
   // E-book: the files are formats to download, not to play.
   const book = $derived(item?.kind === 'book')
+  // The format the reader opens: EPUB first, then a comic, then PDF.
+  const readable = $derived(book ? ['epub', 'cbz', 'pdf'].map((ext) => detail?.files.find((f) => f.name.toLowerCase().endsWith('.' + ext))).find(Boolean) : null)
   let casting = $state(false)
   const playable = $derived(detail && detail.files.length > 0 && !audiobook && !book && item?.kind !== 'photo')
   const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} kB`)
@@ -259,7 +281,7 @@
   }
 </script>
 
-<svelte:window onlf-changed={reload} />
+<svelte:window onlf-changed={reload} onlf-item-admin={adminRequest} />
 
 {#if error}
   <div class="page2">
@@ -313,10 +335,13 @@
     {/if}
     {#if casting}<CastPicker {tx} itemId={item.id} onclose={() => (casting = false)} />{/if}
     {#if book && detail.files.length}
-      <!-- E-book: each format for download -->
+      <!-- E-book: read in the reader, each format for download -->
       <div class="hero2-actions">
+        {#if readable}
+          <a class="button primary big" href="#/read/{item.id}?file={readable.id}"><Icon name="book-open" size={20} />{resume && detail.userData?.durationMs ? tx.reader.continue.replace('{p}', Math.round((resume / detail.userData.durationMs) * 100)) : tx.reader.read}</a>
+        {/if}
         {#each detail.files as f, i (f.id)}
-          <a class="button big" class:primary={i === 0} class:glass={i > 0} href="/api/v1/files/{f.id}/stream?download=1" download={f.name}><Icon name="download" size={18} />{tx.browse.download.replace('{f}', f.version ?? f.name.split('.').pop().toUpperCase())}<span class="muted small">{size(f.sizeBytes)}</span></a>
+          <a class="button big" class:primary={i === 0 && !readable} class:glass={i > 0 || readable} href="/api/v1/files/{f.id}/stream?download=1" download={f.name}><Icon name="download" size={18} />{tx.browse.download.replace('{f}', f.version ?? f.name.split('.').pop().toUpperCase())}<span class="muted small">{size(f.sizeBytes)}</span></a>
         {/each}
       </div>
     {/if}
@@ -452,6 +477,9 @@
     </section>
   {/if}
 
+  {#if ['movie', 'episode', 'video'].includes(item.kind)}{#key item.id}<Bookmarks {tx} itemId={item.id} />{/key}{/if}
+  {#if book && readable && !readable.name.toLowerCase().endsWith('.pdf')}{#key item.id}<Bookmarks {tx} itemId={item.id} readFile={readable.id} />{/key}{/if}
+
   {#if chapters.length}
     <section class="chapters">
       <h2 class="section-title">{tx.browse.chapters}</h2>
@@ -470,7 +498,7 @@
   {/if}
 
   {#if detail.files.length || detail.subtitles.length || detail.issues.length}
-  <details class="tech-box">
+  <details class="tech-box" bind:open={techOpen} bind:this={techBox}>
     <summary>{tx.home.technical}</summary>
   {#if detail.files.length}
     <h2 class="section-title">{tx.browse.files}</h2>
@@ -501,4 +529,5 @@
 {:else}
   <p class="muted page2">{tx.browse.loading}</p>
 {/if}
+{#if editMeta && item}<MetadataEditor {tx} row={{ item, localTitle: item.title, localYear: item.year }} start={editMeta} onclose={() => (editMeta = null)} onsaved={reload} onnotice={say} onerror={say} />{/if}
 {#if subsFor}<SubtitleSearch {tx} file={subsFor} onclose={() => (subsFor = null)} onchanged={reload} />{/if}

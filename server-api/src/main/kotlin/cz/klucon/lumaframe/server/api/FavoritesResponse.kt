@@ -39,7 +39,7 @@ internal fun Route.favoriteRoutes(
         val ids = libraries.map { it.id }.filter { library == null || it == library }
         val items = if (ids.isEmpty()) emptyList() else store.items(session.user.id, session.profileId, ids)
         val stations =
-            if (libraries.any { it.type == LibraryType.LIVE_TV }) {
+            if (libraries.any { it.type == LibraryType.LIVE_TV || it.type == LibraryType.RADIO }) {
                 store.stationIds(
                     session.user.id,
                     session.profileId,
@@ -85,7 +85,8 @@ private suspend fun ApplicationCall.favoriteStation(
     favorite: Boolean,
 ) {
     val session = auth.requireSessionWithCsrf(this) ?: return
-    val live = profiles.visibleLibraries(session).any { it.type == LibraryType.LIVE_TV }
+    // Radio stations are favourites like channels (big test 28. 12.).
+    val live = profiles.visibleLibraries(session).any { it.type == LibraryType.LIVE_TV || it.type == LibraryType.RADIO }
     val id = parameters["id"]?.toLongOrNull()?.takeIf { live }
     if (id != null && store.setStation(session.user.id, session.profileId, id, favorite)) {
         respond(HttpStatusCode.NoContent)

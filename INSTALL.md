@@ -53,6 +53,18 @@ Media manager renames files after your confirmation (with undo). The user from `
 to the media folders. If you want a library to be read-only, mount it with `:ro` (e.g. `/srv/movies:/media/movies:ro`)
 – saving into folders and the Media manager then do not work.
 
+**Every mount needs its own path inside the container.** Two host folders cannot share one container path –
+Docker refuses to start, or the second mount hides the first. Give each folder a different name, for example
+when your series are on several disks (Docker Desktop on Windows):
+
+```yaml
+      - E:/Serials:/media/series-e:ro
+      - I:/Serials:/media/series-i:ro
+```
+
+The names inside the container are only labels. One library can contain several folders: create a single
+"Series" library in the web administration and add both `/media/series-e` and `/media/series-i` to it.
+
 **User.** `user: "1000:1000"` is the UID:GID the server runs as. It needs write access to `config`, `cache` and the
 media folders. Find yours with `id` and put it into `user:`. If you created the folders as another user (e.g. with
 `sudo`), hand them over to the one from `user:`:

@@ -93,14 +93,22 @@ private fun Route.mediaSection(
     auth: AuthService,
     extensions: ExtensionRegistry?,
     remote: RemoteHub,
+    together: TogetherHub = TogetherHub(),
 ) {
     catalogRoutes(catalog, profiles, auth)
     catalog.notifications?.let { notificationRoutes(it, profiles, auth) }
+    catalog.requests?.let { mediaRequestRoutes(it, catalog.notifications, auth) }
+    vaultRoutes(profiles, auth)
     extensions?.let { vodRoutes(it, catalog, profiles, auth) }
     playbackRoutes(catalog, profiles, auth)
     hlsRoutes(catalog, profiles, auth)
+    offlineRoutes(catalog, profiles, auth)
     remoteRoutes(remote, catalog, profiles, auth)
+    togetherRoutes(together, catalog, profiles, auth)
+    catalog.random?.let { trailerRoutes(it, catalog, profiles, auth) }
     statsRoutes(catalog.watchStats, catalog, profiles, auth)
+    todayRoutes(catalog, profiles, auth)
+    virtualChannelRoutes(catalog, profiles, auth)
     catalog.streamlet?.let { streamletRoutes(catalog, profiles, auth, it) }
 }
 

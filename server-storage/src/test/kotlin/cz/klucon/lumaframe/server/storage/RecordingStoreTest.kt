@@ -82,4 +82,43 @@ class RecordingStoreTest {
         assertEquals(emptyList(), store.rules())
         assertEquals(listOf(ids[1], ids[0]), store.all().map { it.id }, "finished ones stay, pending ones disappear")
     }
+
+    private fun sql(statement: String) {
+        db.dataSource.connection.use { c -> c.createStatement().use { it.execute(statement) } }
+    }
+
+    @Test
+    fun ageLimits() {
+        val user = user()
+        val station = station()
+        val now = Instant.now()
+        val later = now.plus(Duration.ofDays(31))
+        val single = store.schedule(user, null, station, programme(0))!!
+        store.saved(single, "/n/single.mkv", 1, complete = true)
+        assertEquals(emptyList(), store.expired(later, 0, 0), "no limits, nothing expires")
+        assertEquals(listOf(single), store.expired(later, 30, 0).map { it.id }, "the server default applies without a rule")
+        assertEquals(emptyList(), store.expired(now, 30, 0), "not old enough yet")
+
+        store.saveRule(user, station.first, "Zprávy", null, maxAgeDays = 0)
+        val rule = store.rules().single()
+        val never = store.schedule(user, rule.id, station, programme(1))!!
+        store.saved(never, "/n/never.mkv", 1, complete = true)
+        assertEquals(listOf(single), store.expired(later, 30, 0).map { it.id }, "a rule with 0 keeps its recordings")
+        store.saveRule(user, station.first, "Zprávy", null, maxAgeDays = 10)
+        assertEquals(10, store.rules().single().maxAgeDays)
+        assertEquals(listOf(never), store.expired(later, 0, 0).map { it.id }, "own rule limit without a default")
+
+        // Watched: the owner played the library item of the recording (matched by its file path).
+        val library = id("INSERT INTO library (name, type) VALUES ('Nahrávky', 'videos')")
+        val item =
+            id(
+                "INSERT INTO item (library_id, kind, path, title, sort_title, seen_scan) " +
+                    "VALUES ($library, 'video', '/n/single', 'single', 'single', 1)",
+            )
+        sql("INSERT INTO media_file (item_id, path, size_bytes, modified_at, media_info) VALUES ($item, '/n/single.mkv', 1, now(), '{}')")
+        assertEquals(emptyList(), store.expired(now.plus(Duration.ofDays(8)), 0, 7), "not watched yet")
+        sql("INSERT INTO user_item_data (user_id, item_id, played, last_played_at) VALUES ($user, $item, true, now())")
+        assertEquals(listOf(single), store.expired(now.plus(Duration.ofDays(8)), 0, 7).map { it.id }, "watched more than 7 days ago")
+        assertEquals(emptyList(), store.expired(now.plus(Duration.ofDays(6)), 0, 7), "watched recently")
+    }
 }

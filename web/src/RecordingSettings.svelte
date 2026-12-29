@@ -46,7 +46,10 @@
       <label>{t.before}<input type="number" min="0" max="60" required bind:value={form.beforeMinutes} /></label>
       <label>{t.after}<input type="number" min="0" max="180" required bind:value={form.afterMinutes} /></label>
       <label>{t.minFree}<input type="number" min="1" max="10000" required bind:value={form.minFreeGb} /></label>
+      <label>{t.maxAge}<input type="number" min="0" max="3650" required bind:value={form.maxAgeDays} /></label>
+      <label>{t.watchedAge}<input type="number" min="0" max="3650" required bind:value={form.watchedAgeDays} /></label>
     </div>
+    <p class="muted small">{t.ageHelp}</p>
     {#if users.length}
       <fieldset class="rec-users">
         <legend>{t.users}</legend>

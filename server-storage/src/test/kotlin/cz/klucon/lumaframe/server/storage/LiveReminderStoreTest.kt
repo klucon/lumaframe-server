@@ -49,6 +49,20 @@ class LiveReminderStoreTest {
     }
 
     @Test
+    fun myEveningSwitchesByItself() {
+        val user = id("INSERT INTO user_account (username, display_name, password_hash, role) VALUES ('a', 'A', 'x', 'user') RETURNING id")
+        val station = id("INSERT INTO live_station (origin_addon, name) VALUES ('m3u', 'ČT1') RETURNING id")
+        val store = LiveReminderStore(db.dataSource)
+        val now = Instant.parse("2026-11-29T10:00:00Z")
+        val film = LiveReminder(station, now.plus(Duration.ofHours(1)), now.plus(Duration.ofHours(2)), "Film")
+        assertTrue(store.add(user, null, film))
+        assertTrue(store.add(user, null, film.copy(autoSwitch = true)), "an existing reminder joins the evening")
+        assertEquals(listOf(film.copy(autoSwitch = true)), store.list(user, null, now))
+        assertTrue(store.add(user, null, film))
+        assertEquals(listOf(film), store.list(user, null, now), "and leaves it again")
+    }
+
+    @Test
     fun programmeDetailsInGuide() {
         val store = LiveGuideStore(db.dataSource)
         val start = Instant.parse("2026-11-29T10:00:00Z")

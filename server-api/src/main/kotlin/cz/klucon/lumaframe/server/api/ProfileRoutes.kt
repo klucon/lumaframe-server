@@ -9,6 +9,7 @@ import cz.klucon.lumaframe.server.auth.AuthenticatedSession
 import cz.klucon.lumaframe.server.auth.ProfileService
 import cz.klucon.lumaframe.server.auth.SwitchResult
 import cz.klucon.lumaframe.server.domain.LibraryAccess
+import cz.klucon.lumaframe.server.domain.LibraryType
 import cz.klucon.lumaframe.server.domain.Profile
 import cz.klucon.lumaframe.server.extensions.ExtensionRegistry
 import cz.klucon.lumaframe.server.library.ScanService
@@ -133,8 +134,11 @@ fun Route.profileRoutes(
         }
         val counts = scans?.counts().orEmpty()
         val latest = scans?.latest().orEmpty()
+        // The Radio library appears with the first enabled radio add-on and is left out while none is enabled.
+        val radio = extensions?.hasRadio() == true
+        if (radio) profiles.radio.ensure()
         call.respond(
-            profiles.visibleLibraries(session).map {
+            profiles.visibleLibraries(session).filter { radio || it.type != LibraryType.RADIO }.map {
                 LibraryCardResponse(
                     it.id,
                     it.name,
@@ -267,3 +271,6 @@ private fun Route.accountAccess(
         }
     }
 }
+
+/** An enabled internet radio add-on (big test 28. 12.). */
+private fun ExtensionRegistry.hasRadio() = list().any { it.enabled && it.manifest.radio && external(it.manifest.id) != null }

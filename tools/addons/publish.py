@@ -26,7 +26,7 @@ from pathlib import Path
 MANIFEST_FIELDS = ["id", "name", "version", "author", "license", "homepage", "icon", "description", "points", "libraryTypes", "domains"]
 # Taken over from the previous version whatever the package manifest does not contain: runtime, settings and permissions.
 CARRIED_FIELDS = ["apiVersion", "runtime", "settings", "pages", "vastAds", "publicStreams", "episodeOrder", "liveGuide",
-                  "liveDash", "items", "tools", "resources"]
+                  "liveDash", "liveKind", "items", "tools", "resources"]
 
 
 def version_key(version: str) -> tuple:
@@ -79,7 +79,8 @@ def main() -> None:
         sys.exit("The first release of an add-on needs --runtime (apiVersion, runtime, settings)")
     # The new version decides protocol and permissions: manifest fields take precedence; live TV requires protocol 2.
     # Downloads: items, tools from the server and sandbox resources belong in the add-on manifest.
-    for key in ("apiVersion", "publicStreams", "vastAds", "episodeOrder", "liveGuide", "liveDash", "pages", "settings", "items", "tools", "resources"):
+    for key in ("apiVersion", "publicStreams", "vastAds", "episodeOrder", "liveGuide", "liveDash", "liveKind", "pages", "settings", "items",
+                "tools", "resources"):
         if key in manifest:
             carried[key] = manifest[key]
     if "live-tv" in manifest.get("points", []):

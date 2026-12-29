@@ -43,6 +43,10 @@ data class RecordingRuleResponse(
     /** How many latest recordings to keep; null = all. */
     val keep: Int?,
     val userName: String?,
+    /** Delete this many days after finishing; null = the server default, 0 = never. */
+    val maxAgeDays: Int? = null,
+    /** Delete this many days after watching; null = the server default, 0 = never. */
+    val watchedAgeDays: Int? = null,
 )
 
 @Serializable
@@ -67,6 +71,10 @@ data class RecordRequest(
 @Serializable
 data class RecordingRuleRequest(
     val keep: Int? = null,
+    /** Days after finishing; null = the server default, 0 = never. */
+    val maxAgeDays: Int? = null,
+    /** Days after watching; null = the server default, 0 = never. */
+    val watchedAgeDays: Int? = null,
 )
 
 internal fun Recording.toResponse(conflict: Boolean) =
@@ -103,4 +111,8 @@ data class RecordingSettingsDto(
     val users: List<Long>,
     /** The library showing the recordings folder; read-only. */
     val library: String?,
+    /** Default for all recordings: delete this many days after finishing; 0 = never. */
+    val maxAgeDays: Int = 0,
+    /** Default for all recordings: delete this many days after the owner watched them; 0 = never. */
+    val watchedAgeDays: Int = 0,
 )

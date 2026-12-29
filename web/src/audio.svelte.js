@@ -3,6 +3,7 @@
 // Spoken word (mode 'book'): chapters = the title files one after another, the position over the whole title is stored with the title.
 // Music (mode 'music'): a track queue (album, artist, library), shuffle, repeat; a finished track
 // counts as played.
+// Internet radio (mode 'radio', big test 28. 12.): a station of the Radio library as a live stream, previous / next = stations.
 import { api } from './api.js'
 
 export const audio = $state({
@@ -20,13 +21,33 @@ export const audio = $state({
   sleepUntil: 0,
   sleepChapter: false,
   error: '',
+  // radio: what the station plays ({ title, history, codec, bitrate, sampleRate }), the playing source and its format
+  radio: { now: null, source: 0, codec: null, bitrate: null, direct: true },
 })
+
+const QUALITY_KEY = 'lumaframe.radioQuality'
+/** Radio quality: best (lossless / the highest bitrate) or saver (the lowest bitrate). */
+export const radioQuality = $state({ value: localStorage.getItem(QUALITY_KEY) === 'saver' ? 'saver' : 'best' })
+export function setRadioQuality(value) {
+  radioQuality.value = value
+  localStorage.setItem(QUALITY_KEY, value)
+}
+
+// The source by the quality setting: lossless first, otherwise by bitrate; unknown bitrate counts as average.
+export function pickSource(sources, quality = radioQuality.value) {
+  if (!sources?.length) return 0
+  const score = (a) => (a?.codec === 'flac' ? 100000 : (a?.bitrate ?? 128))
+  const order = sources.map((a, i) => [score(a), i]).sort((x, y) => (quality === 'saver' ? x[0] - y[0] : y[0] - x[0]))
+  return order[0][1]
+}
 
 let el = null
 let pendingOffset = null
 let lastSaved = 0
 let sleepTimer = null
 let loadToken = 0
+let hls = null
+let radioSession = null
 
 /** The <audio> element from the bar (AudioBar); the only one on the page. */
 export function attachAudio(element) {
@@ -44,6 +65,7 @@ export async function playAudiobook(id, { chapter = null, fromStart = false } = 
   })
   if (!chapters.length) return false
   saveNow()
+  closeRadio()
   audio.mode = 'book'
   audio.item = { id: d.item.id, title: d.item.title, image: d.images.poster ?? null, author: d.people.filter((p) => p.kind === 'author').map((p) => p.name).join(', ') }
   audio.current = null
@@ -64,6 +86,7 @@ export async function playMusic(params, { start = null, shuffle = false, title =
   const tracks = page.items.filter((t) => t.kind === 'track')
   if (!tracks.length) return false
   saveNow()
+  closeRadio()
   audio.mode = 'music'
   audio.item = { id: params.item ?? null, title, image, author: '' }
   audio.shuffle = shuffle
@@ -74,9 +97,121 @@ export async function playMusic(params, { start = null, shuffle = false, title =
   return true
 }
 
+/** Internet radio: [station] plays live in the bar; [stations] = the list for previous / next, [library] = the Radio library. */
+export async function playRadio(station, stations = [station], library = null) {
+  saveNow()
+  audio.mode = 'radio'
+  audio.item = { id: null, title: library?.name ?? '', image: null, author: '', libraryId: library?.id ?? null }
+  audio.chapters = stations.map((s) => ({ stationId: s.id, title: s.name, logo: s.logo, sources: s.audio ?? [] }))
+  audio.positionMs = 0
+  audio.totalMs = 0
+  audio.shuffle = false
+  await tuneRadio(Math.max(0, stations.findIndex((s) => s.id === station.id)))
+}
+
+// The station in its original quality relayed by the server (FLAC stays FLAC); [transcode] / an HLS source go through a live
+// session. [source] = the chosen quality, otherwise by the setting.
+async function tuneRadio(index, transcode = false, source = null) {
+  if (!el) return
+  const token = ++loadToken
+  closeRadio()
+  const s = audio.chapters[index]
+  if (audio.index !== index) audio.radio.now = null
+  audio.index = index
+  audio.current = { title: s.title, creator: '', image: s.logo, albumId: null }
+  audio.error = ''
+  const wanted = source ?? pickSource(s.sources)
+  try {
+    if (!transcode) {
+      const play = await api.radio.play(s.stationId, wanted)
+      if (token !== loadToken) return
+      audio.radio = { ...audio.radio, source: play.source, codec: play.codec, bitrate: play.bitrate, direct: play.direct }
+      if (play.direct) {
+        radioSession = { session: null, transcode: false, index, source: play.source }
+        el.src = play.url
+        el.playbackRate = 1
+        el.play().catch((e) => (audio.error = String(e?.message ?? e)))
+        mediaSession()
+        pollRadio()
+        return
+      }
+    }
+    const session = await api.live.play(s.stationId, transcode, wanted, {})
+    if (token !== loadToken) return void api.live.stop(session.session).catch(() => {})
+    radioSession = { session: session.session, transcode, index, source: wanted }
+    audio.radio = { ...audio.radio, direct: false }
+    const { default: Hls } = await import('hls.js')
+    if (token !== loadToken) return
+    if (Hls.isSupported()) {
+      hls = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 20 })
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) radioFailed()
+      })
+      hls.loadSource(session.playlist)
+      hls.attachMedia(el)
+    } else {
+      el.src = session.playlist
+    }
+    el.playbackRate = 1
+    el.play().catch((e) => (audio.error = String(e?.message ?? e)))
+    mediaSession()
+  } catch (e) {
+    if (token === loadToken) audio.error = String(e?.message ?? e)
+  }
+}
+
+// A stream the browser cannot play: once more transcoded, then an error.
+function radioFailed() {
+  if (radioSession && !radioSession.transcode) tuneRadio(radioSession.index, true, radioSession.source)
+  else audio.error = 'error'
+}
+
+/** Another quality of the playing station. */
+export function setRadioSource(source) {
+  if (audio.mode === 'radio') tuneRadio(audio.index, false, source)
+}
+
+// What plays: the server reads it from the stream while relaying it; checked every 10 s.
+let radioPoll = null
+function pollRadio() {
+  clearInterval(radioPoll)
+  const check = async () => {
+    const s = audio.chapters[audio.index]
+    if (audio.mode !== 'radio' || !s) return clearInterval(radioPoll)
+    try {
+      const now = await api.radio.now(s.stationId)
+      if (audio.mode !== 'radio' || audio.chapters[audio.index] !== s) return
+      const changed = now.title !== audio.radio.now?.title
+      audio.radio.now = now
+      if (changed) mediaSession()
+    } catch {
+      // without an answer the player keeps the last song
+    }
+  }
+  setTimeout(check, 2000)
+  radioPoll = setInterval(check, 10000)
+}
+
+function closeRadio() {
+  hls?.destroy()
+  hls = null
+  clearInterval(radioPoll)
+  if (radioSession?.session) api.live.stop(radioSession.session).catch(() => {})
+  radioSession = null
+}
+
+// Live radio does not resume from an old buffer: a pause closes the session, play tunes the station again.
+function pauseRadio() {
+  loadToken++
+  closeRadio()
+  el?.pause()
+  el?.removeAttribute('src')
+  audio.playing = false
+}
+
 /** Seeking to a position (ms): a book in the whole title, music in the track. */
 export function seek(ms, autoplay = audio.playing) {
-  if (!el || !audio.chapters.length) return
+  if (!el || !audio.chapters.length || audio.mode === 'radio') return
   if (audio.mode === 'music') {
     el.currentTime = Math.max(0, ms) / 1000
     return
@@ -130,11 +265,20 @@ async function loadTrack(index, autoplay) {
   }
 }
 
-export const toggleAudio = () => (el?.paused ? el.play().catch(() => {}) : el?.pause())
+export function toggleAudio() {
+  if (audio.mode === 'radio') return audio.playing ? pauseRadio() : tuneRadio(audio.index)
+  if (el?.paused) el.play().catch(() => {})
+  else el?.pause()
+}
 export const skip = (seconds) => seek(audio.positionMs + seconds * 1000)
 
 /** The previous / next chapter or track; previous first returns to the start when more than 3 s passed. */
 export function chapterStep(delta) {
+  if (audio.mode === 'radio') {
+    const n = audio.chapters.length
+    if (n) tuneRadio((audio.index + delta + n) % n)
+    return
+  }
   if (audio.mode === 'music') {
     if (delta < 0 && audio.positionMs > 3000) return seek(0)
     const next = nextIndex(delta, true)
@@ -203,6 +347,7 @@ export function setSleep(value) {
 export function stopAudio() {
   saveNow()
   loadToken++
+  closeRadio()
   el?.pause()
   el?.removeAttribute('src')
   setSleep(null)
@@ -213,7 +358,7 @@ export function stopAudio() {
 }
 
 /** Pauses (e.g. when a video starts). */
-export const pauseAudio = () => el?.pause()
+export const pauseAudio = () => (audio.mode === 'radio' && audio.playing ? pauseRadio() : el?.pause())
 
 function saveNow() {
   if (audio.mode !== 'book' || !audio.item || !audio.positionMs) return
@@ -236,6 +381,7 @@ function countTrack(finished) {
 // Events of the <audio> element (called by AudioBar).
 export const audioEvents = {
   loadedmetadata() {
+    if (audio.mode === 'radio') return
     if (pendingOffset !== null) {
       el.currentTime = pendingOffset / 1000
       pendingOffset = null
@@ -257,7 +403,7 @@ export const audioEvents = {
     }
   },
   timeupdate() {
-    if (pendingOffset !== null) return
+    if (pendingOffset !== null || audio.mode === 'radio') return
     if (audio.mode === 'music') {
       audio.positionMs = el.currentTime * 1000
       if (audio.positionMs > 10000) countTrack(false)
@@ -274,6 +420,7 @@ export const audioEvents = {
     saveNow()
   },
   ended() {
+    if (audio.mode === 'radio') return
     if (audio.mode === 'music') return musicEnded()
     if (audio.sleepChapter) {
       audio.sleepChapter = false
@@ -291,6 +438,8 @@ export const audioEvents = {
     }
   },
   error() {
+    // radio: hls.js reports its own errors; without it (native HLS) the transcoded stream is tried
+    if (audio.mode === 'radio') return void (!hls && el?.getAttribute('src') && radioFailed())
     audio.error = el?.error?.message || 'error'
   },
 }
@@ -315,18 +464,19 @@ function musicEnded() {
 // Control from the lock screen / headphones (Media Session API).
 function mediaSession() {
   if (!('mediaSession' in navigator) || !audio.item) return
-  const music = audio.mode === 'music'
+  const music = audio.mode === 'music' || audio.mode === 'radio'
+  const radio = audio.mode === 'radio'
   const c = audio.chapters[audio.index]
   const image = music ? audio.current?.image : audio.item.image
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: c?.title ?? audio.item.title,
-    artist: music ? (c?.creator ?? '') : audio.item.author,
+    title: (radio && audio.radio.now?.title) || (c?.title ?? audio.item.title),
+    artist: radio ? (audio.radio.now?.title ? c?.title : audio.item.title) : music ? (c?.creator ?? '') : audio.item.author,
     album: audio.item.title,
-    artwork: image ? [{ src: `${image}?width=512`, sizes: '512x512' }] : [],
+    artwork: image ? [{ src: radio ? image : `${image}?width=512`, sizes: '512x512' }] : [],
   })
   const handlers = {
-    play: () => el.play(),
-    pause: () => el.pause(),
+    play: () => (radio ? toggleAudio() : el.play()),
+    pause: () => (radio ? pauseRadio() : el.pause()),
     seekbackward: music ? null : () => skip(-30),
     seekforward: music ? null : () => skip(30),
     previoustrack: () => chapterStep(-1),

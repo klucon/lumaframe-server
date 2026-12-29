@@ -92,8 +92,15 @@ private fun Route.ruleRoutes(
                     "The number of recordings must be 1–$MAX_KEEP",
                     "recording-keep",
                 )
+            listOfNotNull(body.maxAgeDays, body.watchedAgeDays).any { it !in 0..MAX_AGE_DAYS } ->
+                call.respondProblem(
+                    HttpStatusCode.BadRequest,
+                    "invalid-recording",
+                    "The number of days must be 0–$MAX_AGE_DAYS",
+                    "recording-age",
+                )
             else -> {
-                live.recorder.store.saveRule(rule.userId, rule.stationId, rule.title, body.keep)
+                live.recorder.store.saveRule(rule.userId, rule.stationId, rule.title, body.keep, body.maxAgeDays, body.watchedAgeDays)
                 call.respond(HttpStatusCode.NoContent)
             }
         }
@@ -114,3 +121,4 @@ private suspend fun ApplicationCall.notRecordable() =
     respondProblem(HttpStatusCode.BadRequest, "invalid-recording", "The programme cannot be recorded", "not-recordable")
 
 private const val MAX_KEEP = 100
+internal const val MAX_AGE_DAYS = 3650

@@ -33,6 +33,14 @@ data class LiveChannelSource(
     val epgId: String?,
     /** A provider separator (for example "✶⋆✶ PLAY ✶⋆✶") – a new channel is hidden right away. */
     val separator: Boolean = false,
+    /** The audio of the stream as the add-on reports it (radio): codec and bitrate in kb/s. */
+    val audio: LiveAudio? = null,
+)
+
+/** Codec (lower case: mp3, aac, flac …) and bitrate in kb/s of a source; null = unknown. */
+data class LiveAudio(
+    val codec: String?,
+    val bitrate: Int?,
 )
 
 /** A channel with the administrator's edits; [title] and [displayNumber] are the resulting values. */
@@ -63,6 +71,8 @@ data class LiveChannel(
     val audioLanguage: String? = null,
     /** Content verification by the administrator. */
     val review: LiveReview = LiveReview(),
+    /** The audio of the stream as the add-on reports it (radio). */
+    val audio: LiveAudio? = null,
 ) {
     val title: String get() = customName ?: name
 
@@ -207,10 +217,11 @@ class LiveTvStore(
     ) = dataSource.connection.use { c ->
         c
             .prepareStatement(
-                "INSERT INTO live_channel (addon_id, channel_id, category_id, name, number, logo, epg_id, hidden) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+                "INSERT INTO live_channel (addon_id, channel_id, category_id, name, number, logo, epg_id, hidden, audio_codec, " +
+                    "audio_bitrate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                     "ON CONFLICT (addon_id, channel_id) DO UPDATE SET category_id = EXCLUDED.category_id, name = EXCLUDED.name, " +
-                    "number = EXCLUDED.number, logo = EXCLUDED.logo, epg_id = EXCLUDED.epg_id, missing = false, seen_at = now()",
+                    "number = EXCLUDED.number, logo = EXCLUDED.logo, epg_id = EXCLUDED.epg_id, audio_codec = EXCLUDED.audio_codec, " +
+                    "audio_bitrate = EXCLUDED.audio_bitrate, missing = false, seen_at = now()",
             ).use { st ->
                 channels.forEach { ch ->
                     st.setString(1, addonId)
@@ -221,6 +232,8 @@ class LiveTvStore(
                     st.setString(6, ch.logo)
                     st.setString(7, ch.epgId)
                     st.setBoolean(8, ch.separator)
+                    st.setString(9, ch.audio?.codec)
+                    st.setObject(10, ch.audio?.bitrate, Types.INTEGER)
                     st.addBatch()
                 }
                 st.executeBatch()
@@ -360,6 +373,7 @@ class LiveTvStore(
             },
             getString("audio_language"),
             LiveReview(getString("verdict"), getString("real_name"), getString("note"), getTimestamp("reviewed_at")?.toInstant()),
+            LiveAudio(getString("audio_codec"), getObject("audio_bitrate") as Int?).takeIf { it.codec != null || it.bitrate != null },
         )
 
     private companion object {
@@ -367,7 +381,7 @@ class LiveTvStore(
             "SELECT s.id, s.addon_id, s.channel_id, s.category_id, s.name, s.number, s.logo, s.epg_id, s.custom_name, " +
                 "s.custom_number, s.hidden, s.missing, coalesce(k.custom_name, k.name) AS category_name, s.station_id, s.priority, " +
                 "s.pinned, s.check_status, s.check_codec, s.check_width, s.check_height, s.checked_at, s.audio_language, " +
-                "s.verdict, s.real_name, s.note, s.reviewed_at " +
+                "s.verdict, s.real_name, s.note, s.reviewed_at, s.audio_codec, s.audio_bitrate " +
                 "FROM live_channel s " +
                 "LEFT JOIN live_category k ON k.addon_id = s.addon_id AND k.category_id = s.category_id"
     }

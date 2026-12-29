@@ -227,7 +227,13 @@ class LiveStreamManager(
     fun get(
         id: String,
         owner: String,
-    ): LiveStream? = streams[id]?.takeIf { it.viewers.containsKey(owner) }?.also { it.viewers[owner] = now() }
+    ): LiveStream? =
+        streams[id]?.let { stream ->
+            val keys = stream.viewersOf(owner)
+            if (keys.isEmpty()) return null
+            keys.forEach { stream.viewers[it] = now() }
+            stream
+        }
 
     /** The HLS segment list for the viewer; waits for the first segments after start. Null = the stream did not start. */
     fun playlist(
@@ -266,7 +272,7 @@ class LiveStreamManager(
         id: String,
         owner: String,
     ) {
-        streams[id]?.let { leave(it, owner) }
+        streams[id]?.let { stream -> stream.viewersOf(owner).forEach { leave(stream, it) } }
     }
 
     private fun leave(
@@ -405,7 +411,7 @@ object LiveCommands {
             "-readrate_initial_burst",
             INITIAL_BURST,
         ) + userAgent(userAgent) + video.input + teletext(tracks) +
-            listOf("-i", url, "-map", "0:v:0", "-map", "0:a:${tracks.audio}?") + subtitleMap(tracks) + video.output +
+            listOf("-i", url, "-map", "0:v:0?", "-map", "0:a:${tracks.audio}?") + subtitleMap(tracks) + video.output +
             listOf(
                 "-c:a",
                 "aac",
@@ -486,3 +492,17 @@ sealed class Video(
         }
     }
 }
+
+private const val VIEW = "#view"
+
+/** The viewer's keys in the stream: their own and their MultiView windows ([viewOwner]). */
+private fun LiveStream.viewersOf(owner: String) = viewers.keys.filter { it == owner || it.startsWith(owner + VIEW) }
+
+/**
+ * The viewer of one MultiView window: every window has its own stream, so opening a channel in one window does not stop the
+ * others. Window 0 is the viewer themselves (it replaces the channel of the full-screen player).
+ */
+fun viewOwner(
+    owner: String,
+    view: Int,
+): String = if (view <= 0) owner else owner + VIEW + view

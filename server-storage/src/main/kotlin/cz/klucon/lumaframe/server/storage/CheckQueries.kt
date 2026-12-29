@@ -94,6 +94,14 @@ class CheckQueries(
     private companion object {
         const val TOP = "i.library_id = ? AND i.parent_id IS NULL AND i.kind IN ('movie', 'series')"
 
+        /** Video files of the library (movies, episodes, videos) for the Media Doctor checks. */
+        const val VIDEO = "i.library_id = ? AND i.kind IN ('movie', 'episode', 'video')"
+
+        /** What common players (TVs, phones, browsers) play directly; anything else leads to a conversion. */
+        const val DIRECT_VIDEO = "'h264', 'hevc', 'av1', 'vp9'"
+        const val DIRECT_AUDIO = "'aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'vorbis'"
+        const val DIRECT_CONTAINERS = "'matroska', 'mov', 'mp4', 'webm', 'mpegts'"
+
         /** code → SQL (id, title, path, detail, related ids) */
         val CHECKS =
             linkedMapOf(
@@ -119,6 +127,31 @@ class CheckQueries(
                     "SELECT i.id, i.title, i.path, NULL::text, NULL::bigint[] FROM item i WHERE $TOP " +
                     "AND NOT EXISTS (SELECT 1 FROM item_provider_metadata m WHERE m.item_id = i.id AND m.provider_id IS NOT NULL) " +
                     "AND EXISTS (SELECT 1 FROM item_provider_metadata m WHERE m.item_id = i.id) ORDER BY i.sort_title, i.id",
+                // Media Doctor: technical findings from the ffprobe analysis of video files.
+                "no-audio" to
+                    "SELECT DISTINCT ON (i.id) i.id, i.title, f.path, NULL::text, NULL::bigint[] FROM item i " +
+                    "JOIN media_file f ON f.item_id = i.id WHERE $VIDEO AND f.media_info -> 'video' IS NOT NULL " +
+                    "AND jsonb_typeof(f.media_info -> 'video') = 'object' " +
+                    "AND jsonb_array_length(COALESCE(f.media_info -> 'audio', '[]'::jsonb)) = 0 ORDER BY i.id",
+                "video-transcode" to
+                    "SELECT DISTINCT ON (i.id) i.id, i.title, f.path, (f.media_info -> 'video' ->> 'codec') || " +
+                    "CASE WHEN (f.media_info -> 'video' ->> 'bitDepth')::int > 8 " +
+                    "THEN ' ' || (f.media_info -> 'video' ->> 'bitDepth') || '-bit' " +
+                    "ELSE '' END, NULL::bigint[] FROM item i JOIN media_file f ON f.item_id = i.id WHERE $VIDEO " +
+                    "AND jsonb_typeof(f.media_info -> 'video') = 'object' " +
+                    "AND (f.media_info -> 'video' ->> 'codec' NOT IN ($DIRECT_VIDEO) " +
+                    "OR (f.media_info -> 'video' ->> 'codec' = 'h264' " +
+                    "AND (f.media_info -> 'video' ->> 'bitDepth')::int > 8)) ORDER BY i.id",
+                "audio-transcode" to
+                    "SELECT DISTINCT ON (i.id) i.id, i.title, f.path, " +
+                    "(SELECT string_agg(DISTINCT a ->> 'codec', ', ') FROM jsonb_array_elements(f.media_info -> 'audio') a), " +
+                    "NULL::bigint[] FROM item i JOIN media_file f ON f.item_id = i.id WHERE $VIDEO " +
+                    "AND jsonb_array_length(COALESCE(f.media_info -> 'audio', '[]'::jsonb)) > 0 AND NOT EXISTS " +
+                    "(SELECT 1 FROM jsonb_array_elements(f.media_info -> 'audio') a WHERE a ->> 'codec' IN ($DIRECT_AUDIO)) ORDER BY i.id",
+                "container-unusual" to
+                    "SELECT DISTINCT ON (i.id) i.id, i.title, f.path, f.media_info ->> 'container', NULL::bigint[] FROM item i " +
+                    "JOIN media_file f ON f.item_id = i.id WHERE $VIDEO AND jsonb_typeof(f.media_info -> 'video') = 'object' " +
+                    "AND f.media_info ->> 'container' NOT IN ($DIRECT_CONTAINERS) ORDER BY i.id",
                 "provider-year" to
                     "SELECT i.id, i.title, i.path, i.year || ' ≠ ' || (m.fields ->> 'year'), NULL::bigint[] FROM item i " +
                     "JOIN item_provider_metadata m ON m.item_id = i.id AND m.provider_id IS NOT NULL AND NOT m.manual WHERE $TOP " +

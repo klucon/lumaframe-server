@@ -189,6 +189,34 @@ class CatalogContext(
     val history: PlaybackHistoryStore? = null,
     /** Watch statistics and Year in review; null = no history database. */
     val watchStats: WatchStatsStore? = history?.let { WatchStatsStore(it.dataSource) },
+    /** Own virtual channels; null = no history database. */
+    val virtualChannels: cz.klucon.lumaframe.server.storage.VirtualChannelStore? =
+        history?.let {
+            cz.klucon.lumaframe.server.storage
+                .VirtualChannelStore(it.dataSource)
+        },
+    /** "What is worth watching today?"; null = no history database. */
+    val today: cz.klucon.lumaframe.server.storage.TodayQueries? =
+        history?.let {
+            cz.klucon.lumaframe.server.storage
+                .TodayQueries(it.dataSource)
+        },
+    /** Devices and their playback capabilities; null = no history database. */
+    val devices: cz.klucon.lumaframe.server.storage.DeviceStore? =
+        history?.let {
+            cz.klucon.lumaframe.server.storage
+                .DeviceStore(it.dataSource)
+        },
+    /** Display boards; null = no history database. */
+    val displayBoards: cz.klucon.lumaframe.server.storage.DisplayBoardStore? =
+        history?.let {
+            cz.klucon.lumaframe.server.storage
+                .DisplayBoardStore(it.dataSource)
+        },
+    /** The metadata history of titles; null = disabled. */
+    val metadataHistory: cz.klucon.lumaframe.server.storage.MetadataHistoryStore? = null,
+    /** Library catalogue export; null = disabled. */
+    val libraryExport: cz.klucon.lumaframe.server.storage.LibraryExportQueries? = null,
     /** Next episodes of series. */
     val nextUp: NextUpQueries? = null,
     /** Images downloaded by add-ons – a fallback when the item has none of its own. */
@@ -203,8 +231,18 @@ class CatalogContext(
     val live: LiveTvContext? = null,
     /** Favourites / My list. */
     val favorites: FavoriteStore? = null,
+    /** Photo backup from phones; null = off. */
+    val phoneBackup: cz.klucon.lumaframe.server.storage.PhoneBackupStore? = null,
+    /** Scene bookmarks; null = off. */
+    val bookmarks: cz.klucon.lumaframe.server.storage.SceneBookmarkStore? = null,
     /** User notifications. */
     val notifications: cz.klucon.lumaframe.server.storage.NotificationStore? = null,
+    /** Requests for films and series; null = no history database. */
+    val requests: cz.klucon.lumaframe.server.storage.MediaRequestStore? =
+        history?.let {
+            cz.klucon.lumaframe.server.storage
+                .MediaRequestStore(it.dataSource)
+        },
     /** Song lyrics; null = disabled. */
     val lyrics: cz.klucon.lumaframe.server.extensions.lyrics.TrackLyrics? = null,
     /** Playlists (TV). */
@@ -239,6 +277,8 @@ class CatalogContext(
     val writeProposals: cz.klucon.lumaframe.server.library.writer.WriteProposals? = null,
     /** The layer for the Streamlet module; null = disabled. */
     val streamlet: StreamletContext? = null,
+    /** Downloads for the road; null = FFmpeg missing. */
+    val offline: cz.klucon.lumaframe.server.playback.OfflineManager? = null,
 ) {
     /** Playback record: live overview + history + log. */
     val playbackLog: PlaybackLog? = PlaybackLog(playing, history)
@@ -540,6 +580,7 @@ fun Route.catalogRoutes(
     catalog.live?.let {
         it.streams.vaapiDevice = catalog.transcodes?.hardwareDevice
         liveTvRoutes(it, profiles, auth)
+        radioRoutes(it, profiles, auth)
     }
     get("/api/v1/libraries/{id}/items") {
         val visible = call.visibleLibraries(auth, profiles) ?: return@get
@@ -578,6 +619,9 @@ fun Route.catalogRoutes(
     collectionRoutes(catalog, profiles, auth)
     folderRoute(catalog, profiles, auth)
     timelineRoutes(catalog, profiles, auth)
+    memoriesRoutes(catalog, profiles, auth)
+    lettersRoute(catalog, profiles, auth)
+    catalog.libraryExport?.let { libraryExportRoutes(it, profiles, auth) }
     queueRoute(catalog, profiles, auth)
     searchRoute(catalog, profiles, auth)
     nextUpRoute(catalog, profiles, auth)
@@ -657,7 +701,7 @@ internal suspend fun ApplicationCall.serveImage(
     if (request.header(HttpHeaders.IfNoneMatch) == etag) respond(HttpStatusCode.NotModified) else respondFile(image.path.toFile())
 }
 
-private val TOP_KINDS = setOf("movie", "series", "video", "audiobook", "artist", "album", "book", "photo")
+internal val TOP_KINDS = setOf("movie", "series", "video", "audiobook", "artist", "album", "book", "photo")
 private const val DEFAULT_PAGE = 50
 private const val MAX_PAGE = 200
 private const val RECENT = 20

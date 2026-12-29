@@ -7,13 +7,22 @@
   import { api } from './api.js'
   import Icon from './Icon.svelte'
   import InfoCard from './InfoCard.svelte'
+  import CastPicker from './CastPicker.svelte'
+  import TogetherDialog from './TogetherDialog.svelte'
   import { nextUnwatched } from './episodes.js'
   import { playQueue } from './queue.svelte.js'
+  import { imageSrc } from './vod.js'
   import { recordingsChanged } from './recordings.js'
   import { remindersChanged } from './reminders.js'
 
   let { tx } = $props()
-  const ICONS = { play: 'play', resume: 'play', restart: 'repeat', watch: 'tv', 'favorite-add': 'heart', 'favorite-remove': 'heart', 'mark-played': 'check', 'mark-unplayed': 'close', remind: 'bell', forget: 'bell', record: 'record', 'record-cancel': 'stop', 'record-all': 'repeat', 'record-all-cancel': 'repeat', 'open-series': 'episodes', search: 'search', info: 'info' }
+  const ICONS = { play: 'play', resume: 'play', restart: 'repeat', watch: 'tv', 'favorite-add': 'heart', 'favorite-remove': 'heart', 'mark-played': 'check', 'mark-unplayed': 'close', remind: 'bell', forget: 'bell', record: 'record', 'record-cancel': 'stop', 'record-all': 'repeat', 'record-all-cancel': 'repeat', 'open-series': 'episodes', search: 'search', info: 'info', 'continue-remove': 'close', 'edit-metadata': 'edit', 'metadata-history': 'clock', identify: 'scan', 'refresh-metadata': 'repeat', subtitles: 'subtitles', 'play-from-here': 'layers', cast: 'cast', together: 'users', 'open-season': 'list', 'media-info': 'video', download: 'download', unidentify: 'close', 'lock-metadata': 'lock', 'unlock-metadata': 'unlock', 'open-media-manager': 'film' }
+  // Groups like in Emby and Jellyfin (big test 27. 12.): a line between playing, my list and state, go to, download and administration.
+  const GROUP = { play: 1, resume: 1, restart: 1, 'play-from-here': 1, cast: 1, together: 1, watch: 1, 'favorite-add': 2, 'favorite-remove': 2, 'mark-played': 2, 'mark-unplayed': 2, 'continue-remove': 2, remind: 2, forget: 2, 'evening-add': 2, 'evening-remove': 2, record: 2, 'record-cancel': 2, 'record-all': 2, 'record-all-cancel': 2, 'open-series': 3, 'open-season': 3, info: 3, 'media-info': 3, search: 3, download: 4 }
+  const groupOf = (id) => GROUP[id] ?? 5
+  let head = $state(null)
+  let castFor = $state(null)
+  let togetherFor = $state(null)
   const HOLD = 500
   const DRIFT = 10
 
@@ -48,6 +57,9 @@
     if (id !== request || !menu) return
     menu.showPopover()
     const { item, station, start } = found
+    head = null
+    // The header: poster, title and year of the title (like Emby).
+    if (item) api.item(item).then((d) => id === request && (head = { image: d.item.image, title: d.item.title, year: d.item.year, detail: d })).catch(() => {})
     try {
       const list = await api.actions({ item, station, start })
       if (id !== request) return
@@ -78,6 +90,38 @@
     message = text
     clearTimeout(messageTimer)
     messageTimer = setTimeout(() => (message = ''), 3000)
+  }
+
+  // ⋯ on a card (Poster): the same menu under the button.
+  function fromButton(e) {
+    const found = find(e.detail.el)
+    if (found) open(found, e.detail.x, e.detail.y)
+  }
+  /** Title administration opens on the title page (the editor, history, subtitles) or in the Media manager (identification). */
+  function administer(id, open) {
+    sessionStorage.setItem('lumaframe.itemAdmin', JSON.stringify({ id, open }))
+    if (location.hash.startsWith(`#/item/${id}`)) window.dispatchEvent(new Event('lf-item-admin'))
+    else location.hash = `#/item/${id}`
+  }
+  const identifyItem = (id) => focusMedia(id, true)
+  async function focusMedia(id, identify) {
+    const { item } = await api.item(id)
+    sessionStorage.setItem('lumaframe.mediaFocus', JSON.stringify({ library: item.libraryId, q: item.title, item: identify ? id : null }))
+    location.hash = '#/admin/identify'
+  }
+  // Play all from here: a movie or video with the next ones of the library by title, an episode with the rest of the series.
+  async function playFromHere(id) {
+    const d = await api.item(id)
+    const queue = d.item.kind === 'episode' && d.seriesId ? { item: d.seriesId, start: id } : { library: d.item.libraryId, start: id }
+    if (!(await playQueue(queue))) say(tx.play.nothing)
+  }
+  async function download(id) {
+    const file = (await api.item(id)).files[0]
+    if (file) location.assign(`api/v1/files/${file.id}/stream?download=1`)
+  }
+  async function unlockAll(id) {
+    const { fields } = await api.admin.itemMetadata(id)
+    for (const f of fields.filter((f) => f.locked)) await api.admin.unlockItemMetadata(id, f.name)
   }
 
   function contextmenu(e) {
@@ -183,14 +227,32 @@
       'open-series': async () => (location.hash = `#/item/${(await api.item(t.item)).seriesId}`),
       search: () => (location.hash = '#/search?q=' + encodeURIComponent(t.title ?? t.name)),
       info: () => (card = t),
+      'edit-metadata': () => administer(t.item, 'edit'),
+      'metadata-history': () => administer(t.item, 'history'),
+      subtitles: () => administer(t.item, 'subtitles'),
+      identify: () => identifyItem(t.item),
+      'open-media-manager': () => focusMedia(t.item, false),
+      'play-from-here': () => playFromHere(t.item),
+      cast: () => (castFor = t.item),
+      together: () => (togetherFor = t.item),
+      'open-season': async () => (location.hash = `#/item/${(await api.item(t.item)).parentId}`),
+      'media-info': () => administer(t.item, 'media'),
+      download: () => download(t.item),
     }[action.id]
     const change = {
       'favorite-add': () => favorite(true),
       'favorite-remove': () => favorite(false),
       'mark-played': () => api.setPlayed(t.item, true),
       'mark-unplayed': () => api.setPlayed(t.item, false),
+      'continue-remove': () => api.removeContinue(t.item),
+      'refresh-metadata': () => api.admin.reloadItem(t.item),
+      unidentify: () => api.admin.unidentify(t.item),
+      'lock-metadata': () => api.admin.lockItemMetadata(t.item),
+      'unlock-metadata': () => unlockAll(t.item),
       remind: () => api.live.remind(t.station, t),
       forget: () => api.live.forget(t.station, t.start),
+      'evening-add': () => api.live.remind(t.station, t, true),
+      'evening-remove': () => api.live.remind(t.station, t, false),
       record: () => api.live.record(t.station, t.start),
       'record-cancel': () => api.live.cancelRecording(t.station, t.start),
       'record-all': () => api.live.record(t.station, t.start, true),
@@ -201,7 +263,7 @@
       if (!change) return
       await change()
       say(tx.actions.done[action.id])
-      if (action.id === 'remind' || action.id === 'forget') remindersChanged()
+      if (['remind', 'forget', 'evening-add', 'evening-remove'].includes(action.id)) remindersChanged()
       else if (action.id.startsWith('record')) recordingsChanged()
       else changed()
       if (action.id === 'remind' && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => {})
@@ -213,12 +275,18 @@
   const showTop = (node) => node.showPopover()
 </script>
 
-<svelte:window onkeydowncapture={keydown} onhashchange={() => { close(); card = null }} onresize={() => close()} />
+<svelte:window onlf-menu={fromButton} onlf-say={(e) => say(e.detail)} onkeydowncapture={keydown} onhashchange={() => { close(); card = null }} onresize={() => close()} />
 
 {#if target}
   <div class="ctx" popover="manual" role="menu" tabindex="-1" aria-label={target.name || tx.actions.title} bind:this={menu} style="left: {place.x}px; top: {place.y}px">
-    {#if target.name}<span class="ctx-title">{target.name}</span>{/if}
-    {#each actions ?? [] as a (a.id)}
+    {#if head}
+      <div class="ctx-head">
+        {#if head.image}<img src={imageSrc(head.image, 120)} alt="" />{/if}
+        <span><strong>{head.title}</strong>{#if head.year}<span class="muted small">{head.year}</span>{/if}</span>
+      </div>
+    {:else if target.name}<span class="ctx-title">{target.name}</span>{/if}
+    {#each actions ?? [] as a, i (a.id)}
+      {#if i > 0 && groupOf(a.id) !== groupOf(actions[i - 1].id)}<hr class="ctx-sep" />{/if}
       <button role="menuitem" onclick={() => run(a)}><Icon name={ICONS[a.id] ?? 'dot'} size={18} /><span>{labelOf(a)}</span></button>
     {:else}
       <span class="ctx-wait">{tx.actions.loading}</span>
@@ -226,4 +294,6 @@
   </div>
 {/if}
 {#if message}<div class="ctx-message" popover="manual" role="status" use:showTop>{message}</div>{/if}
+{#if castFor}<CastPicker {tx} itemId={castFor} onclose={() => (castFor = null)} />{/if}
+{#if togetherFor}<TogetherDialog {tx} itemId={togetherFor} position={0} onclose={() => (togetherFor = null)} />{/if}
 {#if card}<InfoCard {tx} target={card} onclose={() => { card = null; opener?.focus?.({ preventScroll: true }) }} />{/if}

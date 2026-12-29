@@ -8,6 +8,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.flywaydb.core.Flyway
 import org.flywaydb.core.api.MigrationState
+import org.flywaydb.core.api.MigrationVersion
 import javax.sql.DataSource
 
 /** The database schema is newer than this server (a downgrade attempt). The server must not start. */
@@ -35,7 +36,7 @@ class Database(
         Flyway
             .configure()
             .dataSource(dataSource)
-            .locations("classpath:db/migration")
+            .locations(LOCATIONS)
             .load()
 
     /** True when the database already has a schema and this server version brings migrations it has not run yet. */
@@ -59,6 +60,54 @@ class Database(
         return flyway.migrate().migrationsExecuted
     }
 
+    /** The version of the applied schema (null = an empty database). */
+    fun schemaVersion(): String? =
+        flyway
+            .info()
+            .current()
+            ?.version
+            ?.version
+
+    /** The newest schema version this server knows. */
+    fun latestVersion(): String? =
+        flyway
+            .info()
+            .all()
+            .maxOfOrNull { it.version }
+            ?.version
+
+    /**
+     * Replaces the whole database with a backup: the schema is dropped, created again up to the backup's version,
+     * filled with its data; [migrate] then brings it to the current version. Throws [InvalidBackupException] for a backup
+     * of a newer server, before anything is changed.
+     */
+    fun restore(
+        zip: java.util.zip.ZipFile,
+        manifest: BackupManifest,
+    ) {
+        val target = MigrationVersion.fromVersion(manifest.schemaVersion)
+        if (flyway.info().all().none { it.version == target }) {
+            throw InvalidBackupException(
+                "The backup comes from a newer server (schema ${manifest.schemaVersion}); update this server first",
+            )
+        }
+        Flyway
+            .configure()
+            .dataSource(dataSource)
+            .locations(LOCATIONS)
+            .cleanDisabled(false)
+            .load()
+            .clean()
+        Flyway
+            .configure()
+            .dataSource(dataSource)
+            .locations(LOCATIONS)
+            .target(target)
+            .load()
+            .migrate()
+        BackupLoader.load(dataSource, zip, manifest)
+    }
+
     /** Checks that the database responds. */
     fun isHealthy(): Boolean =
         runCatching {
@@ -72,5 +121,6 @@ class Database(
     private companion object {
         const val DEFAULT_POOL_SIZE = 10
         const val HEALTH_TIMEOUT_SECONDS = 2
+        const val LOCATIONS = "classpath:db/migration"
     }
 }

@@ -37,6 +37,9 @@ class PlaybackLog(
 
     private val open = ConcurrentHashMap<String, Open>()
 
+    /** Playback events for webhooks; null = none. */
+    @Volatile var events: PlaybackEvents? = null
+
     fun progress(
         sessionKey: String,
         session: AuthenticatedSession,
@@ -45,6 +48,22 @@ class PlaybackLog(
     ) {
         val name = session.user.displayName.ifBlank { session.user.username }
         tracker.progress(sessionKey, name, session.profileName, session.device, itemId, body.positionMs, body.durationMs)
+        events?.let { e ->
+            runCatching {
+                e.report(
+                    PlaybackReport(
+                        sessionKey,
+                        name,
+                        session.profileName,
+                        session.device,
+                        itemId,
+                        body.positionMs,
+                        body.durationMs,
+                        body.state,
+                    ),
+                )
+            }
+        }
         val store = history ?: return
         // Concurrent reports of the same session do not create two history rows.
         runCatching { synchronized(open) { record(store, sessionKey, session, name, itemId, body) } }

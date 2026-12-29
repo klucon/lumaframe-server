@@ -5,6 +5,7 @@
 package cz.klucon.lumaframe.server.api
 
 import cz.klucon.lumaframe.server.auth.AuthService
+import cz.klucon.lumaframe.server.auth.AuthenticatedSession
 import cz.klucon.lumaframe.server.auth.ProfileService
 import cz.klucon.lumaframe.server.domain.LibraryType
 import cz.klucon.lumaframe.server.domain.Role
@@ -20,10 +21,12 @@ import cz.klucon.lumaframe.server.playback.LiveBusyException
 import cz.klucon.lumaframe.server.playback.LiveCodecs
 import cz.klucon.lumaframe.server.playback.LiveStreamManager
 import cz.klucon.lumaframe.server.playback.Transcode
+import cz.klucon.lumaframe.server.playback.viewOwner
 import cz.klucon.lumaframe.server.storage.LiveCategory
 import cz.klucon.lumaframe.server.storage.LiveChannel
 import cz.klucon.lumaframe.server.storage.LiveCheckStore
 import cz.klucon.lumaframe.server.storage.LiveGuideStore
+import cz.klucon.lumaframe.server.storage.LiveProgramme
 import cz.klucon.lumaframe.server.storage.LiveReminderStore
 import cz.klucon.lumaframe.server.storage.LiveStationStore
 import cz.klucon.lumaframe.server.storage.LiveTvStore
@@ -48,6 +51,7 @@ import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import javax.sql.DataSource
 
 /** Live TV: the add-on on the server, channels and playback. */
@@ -66,8 +70,18 @@ class LiveTvContext(
     /** A provider outage based on viewer failures. */
     val outages = LiveOutages()
 
+    /** Internet radio relayed without transcoding (big test 28. 12.). */
+    val radio = RadioRelay()
+
     /** Programme reminders. */
     val reminders = LiveReminderStore(stations.store.dataSource)
+
+    /** Live programme ↔ the viewer's library. */
+    val library =
+        LiveLibraryMatcher(
+            cz.klucon.lumaframe.server.storage
+                .StreamletQueries(stations.store.dataSource),
+        )
 
     /** Channel watching time for statistics. */
     val watch =
@@ -177,6 +191,15 @@ data class LiveChannelResponse(
     val offAir: Boolean = false,
     /** Channel categories for viewers: the administrator's custom categories, otherwise one provider category. */
     val categories: List<LiveChannelCategory> = emptyList(),
+    /** Radio: the audio of each source in playback order (codec, kb/s) for choosing the quality; null for live TV. */
+    val audio: List<LiveAudioResponse>? = null,
+)
+
+/** The audio of a radio station source; null values = unknown. */
+@Serializable
+data class LiveAudioResponse(
+    val codec: String?,
+    val bitrate: Int?,
 )
 
 /** A category in the channel list; [position] = the order of a custom category, null for a provider category. */
@@ -263,8 +286,10 @@ fun Route.liveTvRoutes(
     profiles: ProfileService,
     auth: AuthService,
 ) {
+    live.watch.programmes = LibraryProgrammeWatch(live, profiles)
     liveAdminRoutes(live, auth)
     liveGuideRoutes(live, profiles, auth)
+    liveLibraryRoutes(live, profiles, auth)
     liveReminderRoutes(live, profiles, auth)
     recordingRoutes(live, profiles, auth)
     get("/api/v1/live/channels") {
@@ -279,43 +304,7 @@ fun Route.liveTvRoutes(
         }
         call.respond(live.stations.visible(live.service.addons().map { it.id }).map { it.toResponse() })
     }
-    get("/api/v1/live/channels/{id}/logo") {
-        val session =
-            auth.sessionOf(call) ?: return@get call.respondProblem(HttpStatusCode.Unauthorized, "unauthorized", "You are not signed in")
-        // The administrator sees the logos of all channels and sources; a viewer only of visible channels, with access to live TV.
-        val admin = session.user.role == Role.ADMIN && session.profileId == null
-        val watcher = profiles.visibleLibraries(session).any { it.type == LibraryType.LIVE_TV }
-        val addons = live.service.addons().map { it.id }
-        val station =
-            call.parameters["id"]
-                ?.toLongOrNull()
-                ?.takeIf { admin || watcher }
-                ?.let { id -> (if (admin) live.stations.all(addons) else live.stations.visible(addons)).firstOrNull { it.id == id } }
-        // The logo of one source (?source=) for selection in the admin; else the custom uploaded one, or the selected / first source's.
-        val source =
-            call.request.queryParameters["source"]
-                ?.toLongOrNull()
-                ?.takeIf { admin }
-        val custom =
-            if (source == null &&
-                station?.station?.customLogo != null
-            ) {
-                withContext(Dispatchers.IO) { live.overrides.customLogo(station.id) }
-            } else {
-                null
-            }
-        if (custom != null) {
-            call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
-            call.response.header("X-Content-Type-Options", "nosniff")
-            return@get call.respondBytes(custom.first, ContentType.parse(custom.second))
-        }
-        val url = if (source != null) station?.sources?.firstOrNull { it.id == source }?.logo else station?.logo
-        val logo = url?.let { withContext(Dispatchers.IO) { live.logos.logo(it) } }
-        if (logo == null) return@get call.respondProblem(HttpStatusCode.NotFound, "not-found", "The channel logo is not available", "logo")
-        call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
-        call.response.header("X-Content-Type-Options", "nosniff")
-        call.respond(LocalFileContent(logo.first.toFile(), ContentType.parse(logo.second)))
-    }
+    channelLogoRoute(live, profiles, auth)
     livePlayRoutes(live, profiles, auth)
 }
 
@@ -329,9 +318,7 @@ private fun Route.livePlayRoutes(
         val station =
             call.parameters["id"]
                 ?.toLongOrNull()
-                ?.takeIf {
-                    profiles.visibleLibraries(session).any { l -> l.type == LibraryType.LIVE_TV }
-                }?.let { live.stations.visibleStation(it, live.service.addons().map { a -> a.id }) }
+                ?.let { live.stations.visibleStation(it, live.playableAddons(profiles, session), live.radioAddons()) }
         when {
             station == null -> call.respondProblem(HttpStatusCode.NotFound, "not-found", "The channel does not exist", "channel")
             !live.streams.available ->
@@ -341,7 +328,7 @@ private fun Route.livePlayRoutes(
                     "Playback is not available (FFmpeg is missing)",
                 )
             else -> {
-                live.watch.started(liveOwner(call), session, station.id, station.station.customName ?: station.station.name)
+                live.watch.started(liveOwner(call), session, station.id, station.station.customName ?: station.station.name, station.epgIds)
                 call.play(live, station.playback(call.request.queryParameters["language"]))
             }
         }
@@ -384,21 +371,23 @@ private suspend fun ApplicationCall.play(
     index: Int,
 ) {
     val channel = station.sources[index]
+    // MultiView: the window (?view=0–3) is its own viewer, so the windows do not take the stream from one another.
+    val owner = viewOwner(liveOwner(this), request.queryParameters["view"]?.toIntOrNull()?.coerceIn(0, MAX_VIEW) ?: 0)
     try {
         val dash = request.queryParameters["dash"] == "1" && request.queryParameters["width"] == null
         val source = withContext(Dispatchers.IO) { live.service.stream(channel, dash) }
         if (source.protocol == "dash") {
             live.outages.ok(channel.addonId) // the provider handed out the stream, no outage
-            return playDash(live, liveOwner(this), source, channel.addonId, station to index)
+            return playDash(live, owner, source, channel.addonId, station to index)
         }
         // Video is sent unchanged; transcoding to H.264 only when the client could not play it and asks for it (?transcode=1).
         // The selected quality (?width=) is transcoding with the highest picture width.
         val width = request.queryParameters["width"]?.toIntOrNull()?.coerceIn(MIN_WIDTH, MAX_WIDTH)
         val transcode = if (width != null || request.queryParameters["transcode"] == "1") Transcode(width) else null
-        live.dash.leave(liveOwner(this))
+        live.dash.leave(owner)
         val stream =
             live.streams.open(
-                liveOwner(this),
+                owner,
                 "${channel.addonId}:${channel.channelId}" + transcode?.let { ":h264" + (it.maxWidth ?: "") }.orEmpty(),
                 channel.addonId,
                 source.url,
@@ -410,7 +399,7 @@ private suspend fun ApplicationCall.play(
                 subtitle = request.queryParameters["subtitle"]?.toIntOrNull()?.coerceIn(0, MAX_TRACK),
             )
         // Time shift: only a client that asks for it gets a long segment playlist.
-        stream.allowShift(liveOwner(this), request.queryParameters["shift"] == "1")
+        stream.allowShift(owner, request.queryParameters["shift"] == "1")
         stream.confirmWhenPlaying(channel.id, expected = channel.check?.status == "ok")
         respond(
             LivePlayResponse(
@@ -519,7 +508,7 @@ private fun Route.liveSyncRoute(
     }
 }
 
-private fun liveMessage(code: String): String =
+internal fun liveMessage(code: String): String =
     when (code) {
         "provider-auth" -> "The provider rejected the sign-in. Check the address, name and password in the add-on settings."
         "provider-account" -> "The provider account is not active."
@@ -536,6 +525,99 @@ internal const val MAX_NUMBER = 99_999
 
 internal const val MASTER = "master.m3u8"
 private const val MAX_TRACK = 31
+private const val MAX_VIEW = 3
 
 private const val MIN_WIDTH = 320
 private const val MAX_WIDTH = 3840
+
+/**
+ * #443: a programme watched on live TV is marked watched in the library – only for an exact match in the libraries the
+ * viewer (profile) can see, and only when it is not watched yet.
+ */
+internal class LibraryProgrammeWatch(
+    private val live: LiveTvContext,
+    private val profiles: ProfileService,
+) : LiveProgrammeWatch {
+    private val userData =
+        cz.klucon.lumaframe.server.storage
+            .UserDataStore(live.stations.store.dataSource)
+
+    override fun onAir(
+        epgIds: List<String>,
+        at: Instant,
+    ): LiveProgramme? {
+        val byEpg =
+            live.guide.store
+                .programmes(epgIds.toSet(), at, at.plusSeconds(1))
+                .groupBy { it.epgId }
+        return mergeGuides(epgIds.map { byEpg[it].orEmpty() }).firstOrNull { !at.isBefore(it.start) && at.isBefore(it.stop) }
+    }
+
+    override fun watched(
+        session: AuthenticatedSession,
+        programme: LiveProgramme,
+    ) {
+        val libraries = profiles.visibleLibraries(session).filter { it.type != LibraryType.LIVE_TV }.map { it.id }
+        val item = live.library.match(libraries, programme) ?: return
+        if (userData.get(session.user.id, session.profileId, item)?.played == true) return
+        userData.setPlayed(session.user.id, session.profileId, item, true)
+    }
+}
+
+/** The logo of a channel or radio station. */
+private fun Route.channelLogoRoute(
+    live: LiveTvContext,
+    profiles: ProfileService,
+    auth: AuthService,
+) {
+    get("/api/v1/live/channels/{id}/logo") {
+        val session =
+            auth.sessionOf(call) ?: return@get call.respondProblem(HttpStatusCode.Unauthorized, "unauthorized", "You are not signed in")
+        // The administrator sees the logos of all channels and sources; a viewer only of visible channels, with access to live TV
+        // (or to the Radio library for radio stations).
+        val admin = session.user.role == Role.ADMIN && session.profileId == null
+        val addons =
+            if (admin) {
+                (live.service.addons() + live.service.addons(radio = true)).map { it.id }
+            } else {
+                live.playableAddons(
+                    profiles,
+                    session,
+                )
+            }
+        val station =
+            call.parameters["id"]
+                ?.toLongOrNull()
+                ?.takeIf { addons.isNotEmpty() }
+                ?.let { id ->
+                    (if (admin) live.stations.all(addons) else live.stations.visible(addons, live.radioAddons())).firstOrNull {
+                        it.id ==
+                            id
+                    }
+                }
+        // The logo of one source (?source=) for selection in the admin; else the custom uploaded one, or the selected / first source's.
+        val source =
+            call.request.queryParameters["source"]
+                ?.toLongOrNull()
+                ?.takeIf { admin }
+        val custom =
+            if (source == null &&
+                station?.station?.customLogo != null
+            ) {
+                withContext(Dispatchers.IO) { live.overrides.customLogo(station.id) }
+            } else {
+                null
+            }
+        if (custom != null) {
+            call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
+            call.response.header("X-Content-Type-Options", "nosniff")
+            return@get call.respondBytes(custom.first, ContentType.parse(custom.second))
+        }
+        val url = if (source != null) station?.sources?.firstOrNull { it.id == source }?.logo else station?.logo
+        val logo = url?.let { withContext(Dispatchers.IO) { live.logos.logo(it) } }
+        if (logo == null) return@get call.respondProblem(HttpStatusCode.NotFound, "not-found", "The channel logo is not available", "logo")
+        call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
+        call.response.header("X-Content-Type-Options", "nosniff")
+        call.respond(LocalFileContent(logo.first.toFile(), ContentType.parse(logo.second)))
+    }
+}

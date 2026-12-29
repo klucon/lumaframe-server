@@ -6,6 +6,7 @@
   import { countsSummary, plural } from './i18n.js'
   import Poster from './Poster.svelte'
   import SaveCollection from './SaveCollection.svelte'
+  import LibraryContinue from './LibraryContinue.svelte'
   import { qualityBadge } from './media.js'
   import { playQueue } from './queue.svelte.js'
   import { playMusic } from './audio.svelte.js'
@@ -45,12 +46,12 @@
   const loadFavorites = () => api.favorites.list(library.id).then((f) => (favoriteItems = f.items)).catch(() => {})
   loadFavorites()
 
-  async function more() {
+  async function more(limit = 60) {
     if (loading || done) return
     loading = true
     const gen = generation
     try {
-      const page = await api.items(library.id, { sort, kind, genre, cursor, limit: 60 })
+      const page = await api.items(library.id, { sort, kind, genre, cursor, limit })
       if (gen !== generation) return // the sorting or filter changed in the meantime
       items = [...items, ...page.items]
       cursor = page.nextCursor
@@ -70,6 +71,32 @@
     done = false
     loading = false
     more()
+    loadLetters()
+  }
+
+  // Quick jump (big test 27. 12.): letters on the right like Emby/Jellyfin, from the first letters of the titles
+  // (numbers and quotes under #); a letter loads the list up to its first title and scrolls there.
+  let letters = $state([])
+  let grid = $state()
+  let jumping = $state(null)
+  function loadLetters() {
+    letters = []
+    if (sort !== 'title') return
+    const gen = generation
+    api.letters(library.id, { kind, genre }).then((l) => gen === generation && (letters = l)).catch(() => (letters = []))
+  }
+  async function jump(l) {
+    const gen = generation
+    jumping = l.letter
+    try {
+      while (gen === generation && items.length <= l.first && !done) {
+        if (loading) await new Promise((r) => setTimeout(r, 50))
+        else await more(200)
+      }
+      if (gen === generation) grid?.children[Math.min(l.first, items.length - 1)]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    } finally {
+      jumping = null
+    }
   }
 
   // Loads the next page when the end of the grid approaches the window.
@@ -113,6 +140,13 @@
     <p class="muted">{tx.types[library.type]} · {countsSummary(tx, library.counts) ?? tx.catalog.empty}</p>
   </div>
   <div class="browse-tools">
+    <details class="browse-export">
+      <summary class="glass" title={tx.browse.exportHelp}><Icon name="download" size={20} />{tx.browse.export}</summary>
+      <div class="browse-export-menu">
+        <a href={'api/v1/libraries/' + library.id + '/export'} download>{tx.browse.exportJson}</a>
+        <a href={'api/v1/libraries/' + library.id + '/export?format=csv'} download>{tx.browse.exportCsv}</a>
+      </div>
+    </details>
     <button class="glass" onclick={() => (library.type === 'music' ? playMusic({ library: library.id }, { shuffle: true, title: library.name }) : playQueue({ library: library.id }, true)).catch((e) => (error = String(e)))}><Icon name="shuffle" size={20} />{tx.play.shuffle}</button>
     {#if library.type === 'music'}
       <!-- Music: artists (and albums in the library root), or all albums -->
@@ -144,6 +178,7 @@
   </div>
 </header>
 {#if saving}<SaveCollection {tx} {library} kind={kind || (library.type === 'movies' ? 'movie' : library.type === 'shows' ? 'series' : '')} {genre} {sort} onclose={() => (saving = false)} />{/if}
+{#if !group}{#key library.id}<LibraryContinue {tx} {library} />{/key}{/if}
 
 {#if group}
   <p class="crumbs"><a href="#/library/{library.id}">{library.name}</a> <span>›</span> <strong>{group.name}</strong> {#if groupItems}<span class="muted">{plural(tx.catalog.books, groupItems.length)}</span>{/if}</p>
@@ -173,7 +208,14 @@
 {#if error}<p class="error banner" role="alert">{tx.error}: {error}</p>{/if}
 {#if done && items.length === 0 && !error}<p class="muted">{tx.browse.noItems}</p>{/if}
 
-<div class="poster-grid" class:wide>
+{#if sort === 'title' && !onlyFavorites && letters.length > 1}
+  <nav class="alpha-bar" aria-label={tx.browse.jump}>
+    {#each letters as l (l.letter)}
+      <button class:active={jumping === l.letter} onclick={() => jump(l)} title="{l.letter} · {l.count}">{l.letter}</button>
+    {/each}
+  </nav>
+{/if}
+<div class="poster-grid" class:wide bind:this={grid}>
   {#each onlyFavorites ? favoriteItems : items as i (i.id)}
     <Poster badge={qualityBadge(i)} href="#/item/{i.id}" title={i.title} subtitle={subtitle(i)} image={i.image} {wide} width={wide ? 480 : 320} dim={!i.identified} square={SQUARE.has(i.kind)} round={i.kind === 'artist'} />
   {/each}

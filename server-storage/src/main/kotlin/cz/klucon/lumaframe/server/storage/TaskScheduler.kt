@@ -39,6 +39,10 @@ data class TaskView(
     /** The set and default number of days; null = the task has none. */
     val days: Int? = null,
     val defaultDays: Int? = null,
+    /** A demanding task that starts only in the maintenance window. */
+    val heavy: Boolean = false,
+    /** The task is due but waits for the maintenance window. */
+    val waiting: Boolean = false,
 )
 
 /**
@@ -54,6 +58,8 @@ class TaskScheduler(
     // download (up to 12 h) does not hold up quick tasks, as happened with a fixed pool of two threads.
     private val workers: ExecutorService =
         Executors.newCachedThreadPool { r -> Thread(r, "lumaframe-task").apply { isDaemon = true } },
+    /** The maintenance window for demanding tasks; null = none. */
+    val maintenance: MaintenanceSettings? = null,
 ) {
     /** The end of a task run: (key, success, result or error); notifies the administrators. */
     @Volatile var onFinished: (String, Boolean, String?) -> Unit = { _, _, _ -> }
@@ -61,6 +67,7 @@ class TaskScheduler(
     private class Task(
         val default: TaskSchedule,
         val defaultDays: Int?,
+        val heavy: Boolean,
         val action: (TaskProgress) -> EventText?,
     )
 
@@ -70,14 +77,18 @@ class TaskScheduler(
     private val firstSeen = ConcurrentHashMap<String, Instant>()
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "lumaframe-scheduler").apply { isDaemon = true } }
 
-    /** Registers a task; [action] returns a short result for the history (e.g. "120 programmes"). [days] = default number of days. */
+    /**
+     * Registers a task; [action] returns a short result for the history (e.g. "120 programmes"). [days] = default number of days,
+     * [heavy] = a demanding task that waits for the maintenance window (Run now starts it at any time).
+     */
     fun register(
         key: String,
         default: TaskSchedule,
         days: Int? = null,
+        heavy: Boolean = false,
         action: (TaskProgress) -> EventText?,
     ) {
-        tasks[key] = Task(default, days, action)
+        tasks[key] = Task(default, days, heavy, action)
         store.ensure(key, default.text, days)
         firstSeen.putIfAbsent(key, now())
     }
@@ -96,10 +107,12 @@ class TaskScheduler(
     fun tick() {
         val states = runCatching { store.all() }.getOrDefault(emptyList()).associateBy { it.key }
         val at = now()
+        val closed = closed(at)
         tasks.forEach { (key, task) ->
             val state = states[key]
-            val next = state?.takeIf { it.enabled }?.let { nextRun(key, task, it) }
-            if (next != null && !next.isAfter(at)) launch(key, task)
+            val due = state?.takeIf { it.enabled }?.let { !nextRun(key, task, it).isAfter(at) } ?: false
+            // A demanding task outside the window stays due and starts when the window opens.
+            if (due && !(task.heavy && closed)) launch(key, task)
         }
     }
 
@@ -121,8 +134,11 @@ class TaskScheduler(
 
     fun list(): List<TaskView> {
         val states = store.all().associateBy { it.key }
+        val at = now()
+        val closed = closed(at)
         return tasks.mapNotNull { (key, task) ->
             states[key]?.let { s ->
+                val next = if (s.enabled) nextRun(key, task, s) else null
                 TaskView(
                     key,
                     s.enabled,
@@ -133,16 +149,22 @@ class TaskScheduler(
                     s.lastEnd,
                     s.lastOk,
                     s.lastText,
-                    if (s.enabled) nextRun(key, task, s) else null,
+                    next,
                     store.runs(key),
                     progress[key]?.first,
                     progress[key]?.second,
                     s.days,
                     task.defaultDays,
+                    task.heavy,
+                    task.heavy && closed && key !in running && next?.isAfter(at) == false,
                 )
             }
         }
     }
+
+    /** The maintenance window is set and closed at [at]. */
+    private fun closed(at: Instant): Boolean =
+        runCatching { maintenance?.window() }.getOrNull()?.let { ZonedDateTime.ofInstant(at, zone).toLocalTime() !in it } ?: false
 
     private fun nextRun(
         key: String,

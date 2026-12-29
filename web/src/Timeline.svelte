@@ -69,6 +69,7 @@
       <div class="chips genre-filter" role="group" aria-label={tx.browse.photoView}>
         <a class="chip" href="#/library/{library.id}">{tx.browse.albums}</a>
         <a class="chip active" href={href()} aria-current="page">{tx.browse.byDate}</a>
+        <a class="chip" href="#/library/{library.id}?view=memories">{tx.memories.title}</a>
       </div>
     {/if}
   </div>

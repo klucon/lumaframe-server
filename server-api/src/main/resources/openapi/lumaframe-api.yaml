@@ -543,6 +543,298 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+  /api/v1/bookmarks:
+    get:
+      operationId: getBookmarks
+      tags: [catalog]
+      summary: 'Scene bookmarks of the user and profile from the newest'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SceneBookmarkResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/bookmarks/{id}:
+    put:
+      operationId: putBookmark
+      tags: [catalog]
+      summary: 'Change the note of a scene bookmark'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SceneBookmarkNoteRequest'
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteBookmark
+      tags: [catalog]
+      summary: 'Delete a scene bookmark'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/items/{id}/bookmarks:
+    get:
+      operationId: getItemBookmarks
+      tags: [catalog]
+      summary: 'Scene bookmarks of a title by position'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SceneBookmarkResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: postItemBookmark
+      tags: [catalog]
+      summary: 'Add a scene bookmark'
+      description: 'At most 100 bookmarks per title, user and profile.'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SceneBookmarkRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SceneBookmarkResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/photo-backup:
+    get:
+      operationId: getPhotoBackup
+      tags: [catalog]
+      summary: 'Photo backup from phones: target libraries and what the user has backed up'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneBackupInfoResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/photo-backup/check:
+    post:
+      operationId: postPhotoBackupCheck
+      tags: [catalog]
+      summary: 'Which content hashes the server does not have yet'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneBackupCheckRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneBackupCheckResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/photo-backup/{library}:
+    put:
+      operationId: putPhotoBackup
+      tags: [catalog]
+      summary: 'Upload a photo or a video from a phone into a photo library'
+      description: 'Stored in the inbox folder of the library (else `Phone backup`) under `<user>/<year>/<month>`; the body is the file, `X-Lumaframe-Sha256` its hash.'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      parameters:
+        - name: library
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: taken
+          in: query
+          description: 'Capture time in ms since the epoch'
+          schema:
+            type: integer
+            format: int64
+        - name: X-Lumaframe-Sha256
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The user already had the content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneBackupUploadResponse'
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneBackupUploadResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '507':
+          $ref: '#/components/responses/Problem'
+  /api/v1/libraries/{id}/memories:
+    get:
+      operationId: getLibraryMemories
+      tags: [catalog]
+      summary: 'Memories in photos: on this day and automatic albums of events'
+      security: [{session: []}, {bearer: []}]
+      description: 'Computed from the capture date of photos and phone videos.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoriesResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/libraries/{id}/memories/photos:
+    get:
+      operationId: getLibraryMemoriesPhotos
+      tags: [catalog]
+      summary: 'Photos of a range of days (an event) in the order they were taken'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: 'At most 366 days after from'
+          schema:
+            type: string
+            format: date
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelinePageResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
   /api/v1/libraries/{id}/timeline:
     get:
       operationId: getLibraryTimeline
@@ -601,6 +893,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TimelinePageResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/libraries/{id}/letters:
+    get:
+      operationId: getLibraryLetters
+      tags: [catalog]
+      summary: 'Quick jump: the first letters of the titles in the order by title'
+      description: 'Each letter with the position of its first title in `/items?sort=title` (the same kind and genre) and the count; numbers, quotes and other characters are `#`.'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: genre
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LibraryLetterResponse'
         '401':
           $ref: '#/components/responses/Problem'
         '404':
@@ -857,6 +1184,40 @@ paths:
                   $ref: '#/components/schemas/ItemSummaryResponse'
         '400':
           $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/libraries/{id}/export:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getLibraryExport
+      tags: [libraries]
+      summary: 'Export the library catalogue (titles, metadata, my watch state) without media files, as a download'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+      responses:
+        '200':
+          description: 'JSON (default) or CSV with a UTF-8 BOM; Content-Disposition attachment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryExportResponse'
+            text/csv:
+              schema:
+                type: string
         '401':
           $ref: '#/components/responses/Problem'
         '404':
@@ -1274,6 +1635,96 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+  /api/v1/files/{id}/book:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getFilesByIdBook
+      tags: [playback]
+      summary: 'Contents of a book for the reader'
+      security: [{session: []}, {bearer: []}]
+      description: 'EPUB chapters in reading order, number of CBZ pages, or a PDF to open as a whole.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookContentsResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /api/v1/files/{id}/book/page/{page}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: page
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+    get:
+      operationId: getFilesByIdBookPage
+      tags: [playback]
+      summary: 'A comic page (CBZ), counted from 0'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Image
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/files/{id}/book/part/{path}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: path
+        in: path
+        required: true
+        description: 'Path of a chapter, picture, style or font in the EPUB archive (may contain slashes)'
+        schema:
+          type: string
+    get:
+      operationId: getFilesByIdBookPart
+      tags: [playback]
+      summary: 'A file from inside an EPUB'
+      security: [{session: []}, {bearer: []}]
+      description: 'Served with a Content-Security-Policy without scripts and outside requests.'
+      responses:
+        '200':
+          description: The file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
   /api/v1/files/{id}/stream:
     parameters:
       - name: id
@@ -1348,6 +1799,24 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteItemsProgressById
+      tags: [playback]
+      summary: 'Removes the title from Continue watching: the position goes back to the start, the watched state stays'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDataResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
   /api/v1/items/{id}/played:
     parameters:
       - name: id
@@ -1389,6 +1858,13 @@ paths:
       summary: 'Continue watching: items in progress of the profile'
       security: [{session: []}, {bearer: []}]
       parameters:
+        - name: library
+          in: query
+          required: false
+          description: 'Only this library (an invisible library gives an empty list)'
+          schema:
+            type: integer
+            format: int64
         - name: limit
           in: query
           required: false
@@ -2629,6 +3105,11 @@ paths:
           required: false
           description: 'The start of the channel programme'
           schema: {type: string, format: date-time}
+        - name: extended
+          in: query
+          required: false
+          description: '1 = also Remove from Continue watching and, for an administrator in the main profile, title administration'
+          schema: {type: string, enum: ['1']}
       responses:
         '200':
           description: OK
@@ -2729,6 +3210,80 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+  /api/v1/radio/stations:
+    get:
+      operationId: getRadioStations
+      tags: [playback]
+      summary: 'Internet radio stations from radio add-ons (only with access to the Radio library), with the audio of each source; a station plays through /api/v1/radio/stations/{id}/play'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LiveChannelResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/radio/stations/{id}/play:
+    post:
+      operationId: playRadioStation
+      tags: [playback]
+      summary: 'Starts a station: direct = the original stream relayed by the server (url, no transcoding); otherwise play the source through /api/v1/live/channels/{id}/play'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: source, in: query, required: false, schema: {type: integer}, description: 'The source index (quality); a source the provider does not hand out is skipped'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RadioPlayResponse'}
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+  /api/v1/radio/stations/{id}/now:
+    get:
+      operationId: getRadioNow
+      tags: [playback]
+      summary: 'What a station plays now (the song from the stream while somebody listens through the server) and the last songs'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RadioNowResponse'}
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/radio/streams/{token}:
+    get:
+      operationId: getRadioStream
+      tags: [playback]
+      summary: 'The original station stream relayed by the server (the token from play is the authorisation; expires 12 h after the last use)'
+      security: []
+      parameters:
+        - {name: token, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 'Audio (audio/mpeg, audio/aac, audio/flac, audio/ogg …)'
+          content:
+            audio/mpeg:
+              schema: {type: string, format: binary}
+        '404':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
   /api/v1/live/channels:
     get:
       operationId: getLiveChannels
@@ -2769,6 +3324,243 @@ paths:
                   $ref: '#/components/schemas/LiveGuideResponse'
         '401':
           $ref: '#/components/responses/Problem'
+  /api/v1/admin/backup:
+    get:
+      operationId: getAdminBackup
+      tags: [admin]
+      summary: 'Backup state: a restore waiting for the restart, the last restore and scheduled backups'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatusResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/backup/download:
+    get:
+      operationId: getAdminBackupDownload
+      tags: [admin]
+      summary: 'Download a backup (ZIP): database without media files and the server keys – keep it safe'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Backup file
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/backup/settings:
+    put:
+      operationId: putAdminBackupSettings
+      tags: [admin]
+      summary: 'Folder and count of scheduled backups (the backup task); empty folder = off'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupSettingsRequest'
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/backup/restore:
+    post:
+      operationId: postAdminBackupRestore
+      tags: [admin]
+      summary: 'Upload a backup; it replaces all data at the next start of the server'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '202':
+          description: Prepared for the next start
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupInfoResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteAdminBackupRestore
+      tags: [admin]
+      summary: 'Cancel a prepared restore'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Cancelled
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/webhooks:
+    get:
+      operationId: getAdminWebhooks
+      tags: [admin]
+      summary: 'Webhook targets and the events they can subscribe to'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Targets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookListResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: postAdminWebhooks
+      tags: [admin]
+      summary: 'A new webhook target (with a generated secret)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/webhooks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      operationId: putAdminWebhooksId
+      tags: [admin]
+      summary: 'Change a webhook target'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookRequest'
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteAdminWebhooksId
+      tags: [admin]
+      summary: 'Delete a webhook target'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/webhooks/{id}/secret:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      operationId: postAdminWebhooksIdSecret
+      tags: [admin]
+      summary: 'A new signing secret (the old one stops working)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '200':
+          description: The target with the new secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/webhooks/{id}/test:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      operationId: postAdminWebhooksIdTest
+      tags: [admin]
+      summary: 'Send a test event right away'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Result of the delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTestResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
   /api/v1/admin/tasks:
     get:
       operationId: getAdminTasks
@@ -2806,6 +3598,43 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/TaskRequest'
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/maintenance-window:
+    get:
+      operationId: getAdminMaintenanceWindow
+      tags: [admin]
+      summary: 'The maintenance window for demanding tasks'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: Window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceWindowDto'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: putAdminMaintenanceWindow
+      tags: [admin]
+      summary: 'Set the maintenance window (start and end empty = no window)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceWindowDto'
       responses:
         '204':
           description: Saved
@@ -2963,7 +3792,7 @@ paths:
     put:
       operationId: putLiveReminder
       tags: [playback]
-      summary: 'Remind of a programme (channel, start, end, title)'
+      summary: 'Remind of a programme (channel, start, end, title); autoSwitch adds it to My TV evening, an existing reminder only changes it'
       security: [{session: [], csrf: []}, {bearer: []}]
       requestBody:
         required: true
@@ -3096,7 +3925,7 @@ paths:
     put:
       operationId: putLiveRecordingRule
       tags: [playback]
-      summary: 'How many latest recordings of the programme to keep (null = all)'
+      summary: 'What a series recording keeps: latest count (null = all) and age limits'
       security: [{session: [], csrf: []}, {bearer: []}]
       parameters:
         - name: id
@@ -3186,6 +4015,543 @@ paths:
           $ref: '#/components/responses/Problem'
         '422':
           $ref: '#/components/responses/Problem'
+  /api/v1/today:
+    get:
+      operationId: getToday
+      tags: [catalog]
+      summary: 'What is worth watching today: unwatched titles by your genres and upcoming live programmes'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/files/{id}/offline:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    post:
+      operationId: createOfflineDownload
+      tags: [playback]
+      summary: 'Download for the road: the server converts the file into one smaller MP4 (queued, one at a time)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfflineNewRequest'
+      responses:
+        '202':
+          description: Queued (or the same download already exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineJobResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /api/v1/offline:
+    get:
+      operationId: getOfflineDownloads
+      tags: [playback]
+      summary: 'Downloads of the account and profile'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OfflineJobResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/offline/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getOfflineDownload
+      tags: [playback]
+      summary: 'State and progress of a download'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineJobResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteOfflineDownload
+      tags: [playback]
+      summary: 'Cancel a download or delete the finished file on the server'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/offline/{id}/file:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getOfflineDownloadFile
+      tags: [playback]
+      summary: 'The finished MP4 (supports Range, so an interrupted download can continue)'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: The file
+          content:
+            video/mp4:
+              schema: {type: string, format: binary}
+        '206':
+          description: Part of the file
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /api/v1/together:
+    post:
+      operationId: createTogetherRoom
+      tags: [playback]
+      summary: 'Watch together: a room for a title with a code to share; it starts paused'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogetherNewRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogetherRoomResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/together/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z2-9]{6}$'}
+    get:
+      operationId: getTogetherRoom
+      tags: [playback]
+      summary: 'Long wait for a change past the version since (members only); the position is valid at the moment of the answer'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: since
+          in: query
+          schema: {type: integer, format: int64}
+        - name: wait
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 50}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogetherRoomResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: leaveTogetherRoom
+      tags: [playback]
+      summary: 'Leave the room; an empty room ends'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Left
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/together/{code}/join:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z2-9]{6}$'}
+    post:
+      operationId: joinTogetherRoom
+      tags: [playback]
+      summary: 'Join with the code (any account on the server whose profile sees the title)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogetherRoomResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/together/{code}/state:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z2-9]{6}$'}
+    post:
+      operationId: changeTogetherRoom
+      tags: [playback]
+      summary: 'Play, pause, seek or another title for everybody in the room'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogetherStateRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogetherRoomResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/trailers:
+    get:
+      operationId: getTrailers
+      tags: [catalog]
+      summary: 'Cinema mode: local trailers of random films from the profile libraries'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: count
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 3, default: 2}
+        - name: exclude
+          in: query
+          description: 'The film about to be played'
+          schema: {type: integer, format: int64}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrailerResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/trailers/{id}/stream:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      operationId: getTrailerStream
+      tags: [catalog]
+      summary: 'The local trailer file of a film (supports Range)'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: The video
+          content:
+            video/*:
+              schema: {type: string, format: binary}
+        '206':
+          description: Part of the video
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/requests:
+    get:
+      operationId: getMediaRequests
+      tags: [catalog]
+      summary: 'Own requests for films and series; all=1 = all requests (administrator only)'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: all
+          in: query
+          schema: {type: string, enum: ['1']}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MediaRequestResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createMediaRequest
+      tags: [catalog]
+      summary: 'Ask for a film or series; administrators are notified'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaRequestNewRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRequestResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    delete:
+      operationId: deleteMediaRequest
+      tags: [catalog]
+      summary: 'Withdraw an own open request'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    put:
+      operationId: answerMediaRequest
+      tags: [admin]
+      summary: 'Approve, reject or mark a request done; the member is notified about a change'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaRequestAnswerRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRequestResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/vault:
+    get:
+      operationId: getVault
+      tags: [catalog]
+      summary: 'Vault state of the session: vault libraries are hidden everywhere until unlocked with the vault PIN'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/vault/unlock:
+    post:
+      operationId: unlockVault
+      tags: [catalog]
+      summary: 'Unlock the vault for this session (until 30 minutes of inactivity); five wrong PINs lock out for five minutes'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultUnlockRequest'
+      responses:
+        '204':
+          description: Unlocked
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+  /api/v1/vault/lock:
+    post:
+      operationId: lockVault
+      tags: [catalog]
+      summary: 'Lock the vault again for this session'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Locked
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/vault:
+    put:
+      operationId: setVaultPin
+      tags: [admin]
+      summary: 'Set the vault PIN (4–8 digits) or remove it (null / empty); both lock all sessions'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultPinRequest'
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/virtual-channels:
+    get:
+      operationId: getVirtualChannels
+      tags: [playback]
+      summary: 'Own virtual channels of the user and profile'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VirtualChannelResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createVirtualChannel
+      tags: [playback]
+      summary: 'Create a virtual channel: a non-stop programme from the profile libraries, optionally one library and one genre'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VirtualChannelRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VirtualChannelResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/virtual-channels/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    delete:
+      operationId: deleteVirtualChannel
+      tags: [playback]
+      summary: 'Delete a virtual channel'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/virtual-channels/{id}/guide:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      operationId: getVirtualChannelGuide
+      tags: [playback]
+      summary: 'Programme of a virtual channel from now on (the first title usually started already: play it from now − start)'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: hours
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 24, default: 6}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VirtualProgrammeResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
   /api/v1/live/now:
     get:
       operationId: getLiveNow
@@ -3225,6 +4591,38 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/LiveProgrammeResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/live/channels/{id}/library:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getLiveProgrammeLibraryItem
+      tags: [playback]
+      summary: 'The same film or episode as a guide programme in your libraries (exact title match)'
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - name: start
+          in: query
+          required: true
+          description: 'Programme start from the guide (ISO 8601)'
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemSummaryResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
         '401':
           $ref: '#/components/responses/Problem'
         '404':
@@ -3860,6 +5258,162 @@ paths:
         '401':
           $ref: '#/components/responses/Problem'
         '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/devices/current:
+    get:
+      operationId: getDevicesCurrent
+      tags: [playback]
+      summary: 'Playback capabilities of this device'
+      security: [{session: []}, {bearer: []}]
+      description: 'What the device declared at its last playback request and its own report of playback tests.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: postDevicesCurrent
+      tags: [playback]
+      summary: 'Report the playback tests of this device'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      description: >-
+        The client reports its name and the results of real playback tests (client diagnostics). A codec or a feature
+        that failed its test is no longer offered to this device: the server converts instead.
+        Test names: video:h264, video:hevc, video:av1, video:vp9, audio:<codec>, 4k, hdr10, dolby-vision, refresh-rate,
+        multiview:2, multiview:4.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceReportRequest'
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/display-boards:
+    get:
+      operationId: getDisplayBoards
+      tags: [catalog]
+      summary: 'Display boards (display mode)'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DisplayBoardResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+  /api/v1/display-boards/{id}/play:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getDisplayBoardPlay
+      tags: [catalog]
+      summary: 'A board ready to show'
+      security: [{session: []}, {bearer: []}]
+      description: 'Photos, memories and the video come only from libraries the session may see; other slides are left out.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayPlayResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/display-boards:
+    post:
+      operationId: postAdminDisplayBoards
+      tags: [admin]
+      summary: 'Create a display board'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplayBoardRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayBoardResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/display-boards/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      operationId: putAdminDisplayBoard
+      tags: [admin]
+      summary: 'Change a display board'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplayBoardRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayBoardResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteAdminDisplayBoard
+      tags: [admin]
+      summary: 'Delete a display board'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
           $ref: '#/components/responses/Problem'
   /api/v1/admin/sessions:
     get:
@@ -5003,6 +6557,119 @@ paths:
       responses:
         '204':
           description: Reverted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/items/{id}/metadata/history:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getAdminItemsMetadataHistory
+      tags: [admin]
+      summary: 'Metadata history of a title (last year, newest first): manual edits, add-ons and scans'
+      security: [{session: []}, {bearer: []}]
+      responses:
+        '200':
+          description: History
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetadataHistoryResponse'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/items/{id}/metadata/history/{change}/restore:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: change
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      operationId: postAdminItemsMetadataHistoryRestore
+      tags: [admin]
+      summary: 'Restore the value a field had before the change (as a manual edit; no value = back to the source)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Restored
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/items/{id}/metadata/lock:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      operationId: postAdminItemsMetadataLock
+      tags: [admin]
+      summary: 'Lock fields with their current values; scans and add-ons do not change them (empty list = all fields with a value)'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MetadataLockRequest'
+      responses:
+        '204':
+          description: Locked
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/items/{id}/metadata/{field}/lock:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: field
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: deleteAdminItemsMetadataFieldLock
+      tags: [admin]
+      summary: 'Unlock a field: a pinned value is removed, a manual edit stays'
+      security: [{session: [], csrf: []}, {bearer: []}]
+      responses:
+        '204':
+          description: Unlocked
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -7105,10 +8772,222 @@ components:
         setupCode:
           type: string
       additionalProperties: false
+    BookContentsResponse:
+      type: object
+      required: [format, chapters, pages, rightToLeft, toc]
+      properties:
+        format:
+          type: string
+          enum: [epub, cbz, pdf]
+        chapters:
+          type: array
+          items:
+            type: string
+        pages:
+          type: integer
+        rightToLeft:
+          type: boolean
+        toc:
+          type: array
+          description: 'EPUB: the table of contents (EPUB 3 nav or EPUB 2 NCX); empty when the book has none'
+          items:
+            $ref: '#/components/schemas/BookTocResponse'
+    BookTocResponse:
+      type: object
+      required: [title, chapter, anchor, level]
+      properties:
+        title: {type: string}
+        chapter: {type: integer, description: 'Index in chapters'}
+        anchor: {type: [string, 'null'], description: 'The fragment within the chapter'}
+        level: {type: integer, description: 'Nesting from 0'}
+    DisplaySlide:
+      type: object
+      required: [type, title, text, libraryId, itemId, count, seconds]
+      properties:
+        type:
+          type: string
+          enum: [text, photos, memories, clock, video]
+        title:
+          type: [string, "null"]
+          maxLength: 200
+        text:
+          type: [string, "null"]
+          maxLength: 2000
+        libraryId:
+          type: [integer, "null"]
+          format: int64
+          description: 'photos and memories'
+        itemId:
+          type: [integer, "null"]
+          format: int64
+          description: 'video'
+        count:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 100
+        seconds:
+          type: [integer, "null"]
+          minimum: 5
+          maximum: 3600
+    DisplayBoardRequest:
+      type: object
+      required: [name, slides]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        slides:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/DisplaySlide'
+        seconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+    DisplayBoardResponse:
+      type: object
+      required: [id, name, slides, seconds, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        slides:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisplaySlide'
+        seconds:
+          type: integer
+        updatedAt:
+          type: string
+    DisplayPlaySlide:
+      type: object
+      required: [type, title, text, seconds, items]
+      properties:
+        type:
+          type: string
+        title:
+          type: [string, "null"]
+        text:
+          type: [string, "null"]
+        seconds:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemSummaryResponse'
+    DisplayPlayResponse:
+      type: object
+      required: [id, name, slides]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        slides:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisplayPlaySlide'
+    DeviceTestResult:
+      type: object
+      required: [test, ok, detail]
+      properties:
+        test:
+          type: string
+        ok:
+          type: boolean
+        detail:
+          type: [string, "null"]
+    DeviceReportRequest:
+      type: object
+      properties:
+        name:
+          type: [string, "null"]
+        model:
+          type: [string, "null"]
+        os:
+          type: [string, "null"]
+        app:
+          type: [string, "null"]
+        tests:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/DeviceTestResult'
+        maxStreams:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 16
+        maxQuality:
+          type: [string, "null"]
+    DeviceDeclaredResponse:
+      type: object
+      required: [containers, videoCodecs, audioCodecs, maxWidth, hdr, dolbyVision]
+      properties:
+        containers:
+          type: array
+          items:
+            type: string
+        videoCodecs:
+          type: array
+          items:
+            type: string
+        audioCodecs:
+          type: array
+          items:
+            type: string
+        maxWidth:
+          type: [integer, "null"]
+        hdr:
+          type: boolean
+        dolbyVision:
+          type: boolean
+    DeviceReportResponse:
+      type: object
+      required: [name, model, os, app, tests, maxStreams, maxQuality, at]
+      properties:
+        name:
+          type: [string, "null"]
+        model:
+          type: [string, "null"]
+        os:
+          type: [string, "null"]
+        app:
+          type: [string, "null"]
+        tests:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceTestResult'
+        maxStreams:
+          type: [integer, "null"]
+        maxQuality:
+          type: [string, "null"]
+        at:
+          type: [string, "null"]
+    DeviceResponse:
+      type: object
+      required: [declared, report]
+      properties:
+        declared:
+          oneOf:
+            - $ref: '#/components/schemas/DeviceDeclaredResponse'
+            - type: "null"
+        report:
+          oneOf:
+            - $ref: '#/components/schemas/DeviceReportResponse'
+            - type: "null"
     AdminSessionResponse:
       type: object
-      required: [id, username, displayName, ip, userAgent, createdAt, lastSeenAt, current]
+      required: [id, username, displayName, ip, userAgent, createdAt, lastSeenAt, current, device]
       properties:
+        device:
+          oneOf:
+            - $ref: '#/components/schemas/DeviceResponse'
+            - type: "null"
         id:
           type: string
         username:
@@ -7201,7 +9080,7 @@ components:
       type: object
       required: [id, label]
       properties:
-        id: {type: string, enum: [play, resume, restart, watch, favorite-add, favorite-remove, mark-played, mark-unplayed, remind, forget, open-series, search, info]}
+        id: {type: string, enum: [play, resume, restart, watch, favorite-add, favorite-remove, mark-played, mark-unplayed, remind, forget, evening-add, evening-remove, record, record-cancel, record-all, record-all-cancel, open-series, search, info, continue-remove, play-from-here, cast, together, open-season, media-info, download, edit-metadata, metadata-history, identify, unidentify, refresh-metadata, subtitles, lock-metadata, unlock-metadata, open-media-manager], description: 'Only with extended=1: continue-remove, play-from-here, cast, together, open-season, media-info, download and, for an administrator in the main profile, edit-metadata … open-media-manager'}
         label: {type: string, description: 'A label in the server language'}
     PlaybackReportRequest:
       type: object
@@ -7390,6 +9269,145 @@ components:
           type: integer
         image:
           type: [string, "null"]
+    SceneBookmarkRequest:
+      type: object
+      required: [positionMs]
+      properties:
+        positionMs:
+          type: integer
+          format: int64
+          minimum: 0
+        fileId:
+          type: [integer, "null"]
+          format: int64
+        note:
+          type: string
+          maxLength: 200
+    SceneBookmarkNoteRequest:
+      type: object
+      required: [note]
+      properties:
+        note:
+          type: string
+          maxLength: 200
+    SceneBookmarkResponse:
+      type: object
+      required: [id, item, fileId, positionMs, note, preview, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        item:
+          $ref: '#/components/schemas/ItemSummaryResponse'
+        fileId:
+          type: [integer, "null"]
+          format: int64
+        positionMs:
+          type: integer
+          format: int64
+        note:
+          type: string
+        preview:
+          type: [string, "null"]
+          description: 'A frame of the file at the position'
+        createdAt:
+          type: string
+    PhoneBackupLibraryResponse:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+    PhoneBackupInfoResponse:
+      type: object
+      required: [libraries, count, lastAt]
+      properties:
+        libraries:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneBackupLibraryResponse'
+        count:
+          type: integer
+        lastAt:
+          type: [string, "null"]
+    PhoneBackupCheckRequest:
+      type: object
+      required: [hashes]
+      properties:
+        hashes:
+          type: array
+          maxItems: 500
+          items:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+    PhoneBackupCheckResponse:
+      type: object
+      required: [missing]
+      properties:
+        missing:
+          type: array
+          items:
+            type: string
+    PhoneBackupUploadResponse:
+      type: object
+      required: [stored]
+      properties:
+        stored:
+          type: boolean
+    LibraryLetterResponse:
+      type: object
+      required: [letter, first, count]
+      properties:
+        letter:
+          type: string
+        first:
+          type: integer
+        count:
+          type: integer
+    OnThisDayResponse:
+      type: object
+      required: [yearsAgo, date, total, items]
+      properties:
+        yearsAgo:
+          type: integer
+        date:
+          type: string
+          format: date
+        total:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemSummaryResponse'
+    PhotoEventResponse:
+      type: object
+      required: [from, to, count, image]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        count:
+          type: integer
+        image:
+          type: [string, "null"]
+    MemoriesResponse:
+      type: object
+      required: [today, events]
+      properties:
+        today:
+          type: array
+          items:
+            $ref: '#/components/schemas/OnThisDayResponse'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhotoEventResponse'
     TimelinePageResponse:
       type: object
       required: [month, items, total, nextOffset]
@@ -7563,7 +9581,7 @@ components:
         member: {type: boolean, description: 'true = file, false = remove'}
     LiveChannelResponse:
       type: object
-      required: [id, addonId, name, originalName, number, categoryId, categoryName, logo, epgId, hidden, missing, offAir, categories]
+      required: [id, addonId, name, originalName, number, categoryId, categoryName, logo, epgId, hidden, missing, offAir, categories, audio]
       properties:
         offAir:
           type: boolean
@@ -7584,6 +9602,44 @@ components:
         epgId: {type: [string, "null"]}
         hidden: {type: boolean}
         missing: {type: boolean, description: 'The provider did not confirm the channel at the last synchronisation'}
+        audio:
+          type: [array, "null"]
+          description: 'Radio: the audio of each source in playback order (for choosing the quality); null for live TV'
+          items:
+            $ref: '#/components/schemas/LiveAudioResponse'
+    LiveAudioResponse:
+      type: object
+      required: [codec, bitrate]
+      properties:
+        codec: {type: [string, "null"], description: 'mp3, aac, flac, ogg … (lower case)'}
+        bitrate: {type: [integer, "null"], description: 'kb/s'}
+    RadioPlayResponse:
+      type: object
+      required: [direct, url, source, codec, bitrate]
+      properties:
+        direct: {type: boolean}
+        url: {type: [string, "null"], description: 'The relayed stream (/api/v1/radio/streams/{token}) when direct'}
+        source: {type: integer, description: 'The source that plays'}
+        codec: {type: [string, "null"]}
+        bitrate: {type: [integer, "null"]}
+    RadioNowResponse:
+      type: object
+      required: [title, history, codec, bitrate, sampleRate]
+      properties:
+        title: {type: [string, "null"], description: 'The current song (artist – title as the station sends it)'}
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/RadioSongResponse'
+        codec: {type: [string, "null"]}
+        bitrate: {type: [integer, "null"]}
+        sampleRate: {type: [integer, "null"]}
+    RadioSongResponse:
+      type: object
+      required: [title, at]
+      properties:
+        title: {type: string}
+        at: {type: string, format: date-time}
     LiveCountResponse:
       type: object
       required: [count]
@@ -7911,9 +9967,86 @@ components:
         message: {type: [string, "null"], description: 'English result text'}
         code: {type: [string, "null"], description: 'Template code; clients show the text in the user language by it, otherwise message'}
         params: {type: object, additionalProperties: {type: string}, description: 'Values for the template placeholders'}
+    MaintenanceWindowDto:
+      type: object
+      required: [start, end, offline]
+      properties:
+        start: {type: [string, 'null'], description: 'HH:MM in the server time zone'}
+        end: {type: [string, 'null'], description: 'HH:MM; a window over midnight is allowed'}
+        offline: {type: boolean, description: 'Offline conversions wait for the window too'}
+    BackupInfoResponse:
+      type: object
+      required: [serverVersion, createdAt, tables, rows]
+      properties:
+        serverVersion: {type: string}
+        createdAt: {type: string, format: date-time}
+        tables: {type: integer, format: int32}
+        rows: {type: integer, format: int64}
+    RestoreResultResponse:
+      type: object
+      required: [ok, at, backupCreatedAt, backupServerVersion, error]
+      properties:
+        ok: {type: boolean}
+        at: {type: string, format: date-time}
+        backupCreatedAt: {type: [string, 'null']}
+        backupServerVersion: {type: [string, 'null']}
+        error: {type: [string, 'null']}
+    BackupStatusResponse:
+      type: object
+      required: [pending, lastRestore, folder, keep]
+      properties:
+        pending:
+          oneOf:
+            - $ref: '#/components/schemas/BackupInfoResponse'
+            - type: "null"
+        lastRestore:
+          oneOf:
+            - $ref: '#/components/schemas/RestoreResultResponse'
+            - type: "null"
+        folder: {type: [string, 'null']}
+        keep: {type: integer, format: int32}
+    BackupSettingsRequest:
+      type: object
+      properties:
+        folder: {type: [string, 'null'], description: 'Absolute path on the server; empty = off'}
+        keep: {type: integer, format: int32, minimum: 1, maximum: 100}
+    WebhookResponse:
+      type: object
+      required: [id, name, url, secret, events, enabled, lastAt, lastStatus, lastError]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        url: {type: string}
+        secret: {type: string, description: 'Key for X-Lumaframe-Signature (sha256=HMAC of "<timestamp>.<body>")'}
+        events: {type: array, items: {type: string}}
+        enabled: {type: boolean}
+        lastAt: {type: [string, 'null'], format: date-time}
+        lastStatus: {type: [integer, 'null'], format: int32}
+        lastError: {type: [string, 'null']}
+    WebhookRequest:
+      type: object
+      required: [name, url, events]
+      properties:
+        name: {type: string}
+        url: {type: string, description: 'http(s) address'}
+        events: {type: array, items: {type: string}}
+        enabled: {type: boolean}
+    WebhookListResponse:
+      type: object
+      required: [webhooks, events]
+      properties:
+        webhooks: {type: array, items: {$ref: '#/components/schemas/WebhookResponse'}}
+        events: {type: array, items: {type: string}, description: 'playback.started | playback.paused | playback.resumed | playback.stopped | library.items-added | recording.finished'}
+    WebhookTestResponse:
+      type: object
+      required: [ok, status, error]
+      properties:
+        ok: {type: boolean}
+        status: {type: [integer, 'null'], format: int32}
+        error: {type: [string, 'null']}
     TaskResponse:
       type: object
-      required: [key, enabled, schedule, defaultSchedule, running, lastStart, lastEnd, lastOk, lastMessage, lastCode, lastParams, nextRun, history, progressDone, progressTotal, days, defaultDays]
+      required: [key, enabled, schedule, defaultSchedule, running, lastStart, lastEnd, lastOk, lastMessage, lastCode, lastParams, nextRun, history, progressDone, progressTotal, days, defaultDays, heavy, waiting]
       properties:
         key: {type: string}
         enabled: {type: boolean}
@@ -7935,6 +10068,8 @@ components:
         progressTotal: {type: [integer, "null"], description: 'Progress of the running task – total'}
         days: {type: [integer, "null"], description: 'A configurable number of days (sign-in cleanup); null = the task has none'}
         defaultDays: {type: [integer, "null"]}
+        heavy: {type: boolean, description: 'Starts only in the maintenance window'}
+        waiting: {type: boolean, description: 'Due, waiting for the maintenance window'}
     TaskRequest:
       type: object
       required: [enabled, schedule]
@@ -7954,16 +10089,18 @@ components:
     NotificationResponse:
       type: object
       description: 'The client composes the text by kind; it skips an unknown kind.'
-      required: [id, kind, subject, detail, amount, itemId, at, read]
+      required: [id, kind, subject, detail, amount, itemId, at, read, libraryId, extensionId]
       properties:
         id: {type: integer, format: int64}
-        kind: {type: string, description: 'new-episode, downloaded, download-failed, disk-low, task-failed, live-outage, recorded, recording-failed'}
+        kind: {type: string, description: 'new-episode, downloaded, download-failed, disk-low, folder-missing, task-failed, live-outage, recorded, recording-failed, request-new, request-answered'}
         subject: {type: string}
         detail: {type: [string, 'null']}
         amount: {type: integer}
         itemId: {type: [integer, 'null'], format: int64}
         at: {type: string, format: date-time}
         read: {type: boolean}
+        libraryId: {type: [integer, 'null'], format: int64, description: 'Without a title: the library to open, sorted by date added (where an add-on downloaded)'}
+        extensionId: {type: [string, 'null'], description: 'Without a title: the add-on whose page opens (a failed download)'}
     NotificationsReadRequest:
       type: object
       required: [upTo]
@@ -7977,12 +10114,16 @@ components:
         enabled: {type: boolean}
     LiveReminderResponse:
       type: object
-      required: [channelId, start, stop, title]
+      required: [channelId, start, stop, title, autoSwitch]
       properties:
         channelId: {type: integer, format: int64}
         start: {type: string, format: date-time}
         stop: {type: string, format: date-time}
         title: {type: string}
+        autoSwitch:
+          type: boolean
+          default: false
+          description: 'My TV evening: at the start the TV switches to the channel by itself (after a short countdown); a request may leave it out (= false)'
     RecordingResponse:
       type: object
       required: [id, channelId, channelName, title, subtitle, episode, description, start, stop, status, error, sizeBytes, itemId, ruleId, userName, conflict]
@@ -8005,13 +10146,15 @@ components:
         conflict: {type: boolean}
     RecordingRuleResponse:
       type: object
-      required: [id, channelId, title, keep, userName]
+      required: [id, channelId, title, keep, userName, maxAgeDays, watchedAgeDays]
       properties:
         id: {type: integer, format: int64}
         channelId: {type: integer, format: int64}
         title: {type: string}
         keep: {type: [integer, 'null'], format: int32}
         userName: {type: [string, 'null'], description: 'Who scheduled the series recording'}
+        maxAgeDays: {type: [integer, 'null'], format: int32, description: 'Delete this many days after finishing; null = server default, 0 = never'}
+        watchedAgeDays: {type: [integer, 'null'], format: int32, description: 'Delete this many days after the owner watched it; null = server default, 0 = never'}
     RecordingsResponse:
       type: object
       required: [allowed, channels, recordings, rules]
@@ -8027,13 +10170,50 @@ components:
         channelId: {type: integer, format: int64}
         start: {type: [string, 'null'], format: date-time}
         repeat: {type: boolean}
+    LibraryExportResponse:
+      type: object
+      required: [format, version, exportedAt, library, items]
+      properties:
+        format: {type: string, const: lumaframe.library}
+        version: {type: integer, format: int32}
+        exportedAt: {type: string, format: date-time}
+        library: {$ref: '#/components/schemas/LibraryExportLibrary'}
+        items: {type: array, items: {$ref: '#/components/schemas/LibraryExportItem'}}
+    LibraryExportLibrary:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        type: {type: string}
+    LibraryExportItem:
+      type: object
+      required: [id, kind, title, originalTitle, year, plot, addedAt, genres, externalIds, episodes, watchedEpisodes, played, playCount, lastPlayedAt, positionMs]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string}
+        title: {type: string}
+        originalTitle: {type: [string, 'null']}
+        year: {type: [integer, 'null'], format: int32}
+        plot: {type: [string, 'null']}
+        addedAt: {type: string, format: date-time}
+        genres: {type: array, items: {type: string}}
+        externalIds: {type: object, additionalProperties: {type: string}}
+        episodes: {type: [integer, 'null'], format: int32, description: 'Series only'}
+        watchedEpisodes: {type: [integer, 'null'], format: int32, description: 'Series only'}
+        played: {type: boolean}
+        playCount: {type: integer, format: int32}
+        lastPlayedAt: {type: [string, 'null'], format: date-time}
+        positionMs: {type: integer, format: int64}
     RecordingRuleRequest:
       type: object
       properties:
         keep: {type: [integer, 'null'], format: int32}
+        maxAgeDays: {type: [integer, 'null'], format: int32, minimum: 0, maximum: 3650, description: 'null = server default, 0 = never'}
+        watchedAgeDays: {type: [integer, 'null'], format: int32, minimum: 0, maximum: 3650, description: 'null = server default, 0 = never'}
     RecordingSettingsDto:
       type: object
-      required: [folder, beforeMinutes, afterMinutes, minFreeGb, users, library]
+      required: [folder, beforeMinutes, afterMinutes, minFreeGb, users, library, maxAgeDays, watchedAgeDays]
       properties:
         folder: {type: [string, 'null']}
         beforeMinutes: {type: integer, format: int32}
@@ -8041,6 +10221,8 @@ components:
         minFreeGb: {type: integer, format: int32}
         users: {type: array, items: {type: integer, format: int64}}
         library: {type: [string, 'null']}
+        maxAgeDays: {type: integer, format: int32, minimum: 0, maximum: 3650, description: 'Default: delete recordings this many days after finishing; 0 = never'}
+        watchedAgeDays: {type: integer, format: int32, minimum: 0, maximum: 3650, description: 'Default: delete recordings this many days after the owner watched them; 0 = never'}
     LiveGuideResponse:
       type: object
       required: [channelId, programmes]
@@ -8050,6 +10232,149 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LiveProgrammeResponse'
+    TodayLiveResponse:
+      type: object
+      required: [channelId, channelName, programme, reason]
+      properties:
+        channelId: {type: integer, format: int64}
+        channelName: {type: string}
+        programme: {$ref: '#/components/schemas/LiveProgrammeResponse'}
+        reason: {type: string, enum: [channel, genre]}
+    TodayResponse:
+      type: object
+      required: [genres, items, live]
+      properties:
+        genres:
+          type: array
+          items: {type: string}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ItemSummaryResponse'}
+        live:
+          type: array
+          items: {$ref: '#/components/schemas/TodayLiveResponse'}
+    MediaRequestResponse:
+      type: object
+      required: [id, kind, title, year, tmdbId, note, status, answer, itemId, user, createdAt, updatedAt]
+      properties:
+        id: {type: integer, format: int64}
+        kind: {type: string, enum: [movie, series]}
+        title: {type: string}
+        year: {type: [integer, 'null']}
+        tmdbId: {type: [string, 'null']}
+        note: {type: [string, 'null']}
+        status: {type: string, enum: [open, approved, rejected, done]}
+        answer: {type: [string, 'null'], description: 'The administrator answer'}
+        itemId: {type: [integer, 'null'], format: int64, description: 'The title in the library once done'}
+        user: {type: string, description: 'Who asked (display name)'}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    OfflineNewRequest:
+      type: object
+      properties:
+        quality: {type: string, enum: [sd, hd], default: sd}
+        audioTrack: {type: [integer, 'null'], description: 'Index among the file audio tracks; null = the profile language'}
+    OfflineJobResponse:
+      type: object
+      required: [id, fileId, quality, state, progress, durationMs, sizeBytes, url, waitingForWindow]
+      properties:
+        id: {type: string}
+        fileId: {type: integer, format: int64}
+        quality: {type: string, enum: [sd, hd]}
+        state: {type: string, enum: [queued, running, ready, failed]}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        durationMs: {type: integer, format: int64}
+        sizeBytes: {type: [integer, 'null'], format: int64}
+        url: {type: [string, 'null']}
+        waitingForWindow: {type: boolean, description: 'Queued until the maintenance window opens'}
+    TogetherNewRequest:
+      type: object
+      required: [itemId]
+      properties:
+        itemId: {type: integer, format: int64}
+        positionMs: {type: integer, format: int64, default: 0}
+    TogetherStateRequest:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [play, pause, seek, item]}
+        positionMs: {type: integer, format: int64, default: 0}
+        itemId: {type: [integer, 'null'], format: int64, description: 'Only for item: another title, for example the next episode'}
+    TogetherRoomResponse:
+      type: object
+      required: [code, itemId, item, positionMs, paused, version, members, action, by]
+      properties:
+        code: {type: string}
+        itemId: {type: integer, format: int64}
+        item:
+          oneOf:
+            - $ref: '#/components/schemas/ItemSummaryResponse'
+            - type: 'null'
+        positionMs: {type: integer, format: int64}
+        paused: {type: boolean}
+        version: {type: integer, format: int64}
+        members: {type: array, items: {type: string}}
+        action: {type: [string, 'null'], enum: [create, join, leave, play, pause, seek, item, null]}
+        by: {type: [string, 'null']}
+    TrailerResponse:
+      type: object
+      required: [item, url]
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemSummaryResponse'
+        url: {type: string}
+    MediaRequestNewRequest:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: {type: string, enum: [movie, series]}
+        title: {type: string, maxLength: 200}
+        year: {type: [integer, 'null']}
+        tmdbId: {type: [string, 'null'], description: 'Exact TMDB ID; the request is done by itself once the title is in the library'}
+        note: {type: [string, 'null'], maxLength: 1000}
+    MediaRequestAnswerRequest:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [open, approved, rejected, done]}
+        answer: {type: [string, 'null'], maxLength: 200}
+    VaultResponse:
+      type: object
+      required: [available, unlocked]
+      properties:
+        available: {type: boolean, description: 'The session has access to a vault library and the PIN is set'}
+        unlocked: {type: boolean}
+    VaultUnlockRequest:
+      type: object
+      required: [pin]
+      properties:
+        pin: {type: string}
+    VaultPinRequest:
+      type: object
+      properties:
+        pin: {type: [string, 'null'], description: '4–8 digits; null or empty = remove'}
+    VirtualChannelResponse:
+      type: object
+      required: [id, name, libraryId, genre]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        libraryId: {type: [integer, 'null'], format: int64}
+        genre: {type: [string, 'null']}
+    VirtualChannelRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 80}
+        libraryId: {type: [integer, 'null'], format: int64}
+        genre: {type: [string, 'null']}
+    VirtualProgrammeResponse:
+      type: object
+      required: [item, start, stop]
+      properties:
+        item: {$ref: '#/components/schemas/ItemSummaryResponse'}
+        start: {type: string, format: date-time}
+        stop: {type: string, format: date-time}
     LiveNowResponse:
       type: object
       required: [channelId, now, next]
@@ -8574,9 +10899,34 @@ components:
           type: [integer, "null"]
           format: int32
       additionalProperties: false
+    MetadataHistoryResponse:
+      type: object
+      required: [itemId, changes]
+      properties:
+        itemId: {type: integer, format: int64}
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataChangeResponse'
+    MetadataChangeResponse:
+      type: object
+      required: [id, field, oldValue, newValue, source, actor, changedAt, restorable]
+      properties:
+        id: {type: integer, format: int64}
+        field: {type: string}
+        oldValue: {type: [string, "null"], description: 'JSON; null = no value'}
+        newValue: {type: [string, "null"], description: 'JSON; null = the value was removed'}
+        source: {type: string, description: 'user | lock | nfo | filename | tag | provider:<id>'}
+        actor: {type: [string, "null"]}
+        changedAt: {type: string, format: date-time}
+        restorable: {type: boolean}
+    MetadataLockRequest:
+      type: object
+      properties:
+        fields: {type: array, items: {type: string}, description: 'Empty = all fields with a value'}
     EditableFieldResponse:
       type: object
-      required: [name, type, value, source, overridden]
+      required: [name, type, value, source, overridden, locked]
       properties:
         name:
           type: string
@@ -8591,6 +10941,9 @@ components:
           description: 'user | nfo | provider | filename | tag'
         overridden:
           type: boolean
+        locked:
+          type: boolean
+          description: 'Scans and add-ons do not change the field'
     MetadataEditResponse:
       type: object
       required: [itemId, kind, fields, genreChoices]
@@ -9033,6 +11386,10 @@ components:
       type: object
       required: [positionMs]
       properties:
+        state:
+          type: [string, "null"]
+          enum: [playing, paused, stopped, null]
+          description: 'The player state for webhook events; null = playing'
         stats:
           oneOf:
             - $ref: '#/components/schemas/PlaybackStatsRequest'
@@ -9050,18 +11407,32 @@ components:
       properties:
         type:
           type: string
-          enum: [play, pause, resume, seek, stop, next]
+          enum: [play, pause, resume, seek, stop, next, key, text]
         itemId:
           type: [integer, "null"]
           format: int64
         positionMs:
           type: [integer, "null"]
           format: int64
+        key:
+          type: [string, "null"]
+          enum: [up, down, left, right, ok, back, home, playpause, menu, volup, voldown, mute, null]
+          description: 'Only for key: a remote key; menu = hold OK, volup/voldown/mute = TV volume'
+        text:
+          type: [string, "null"]
+          maxLength: 200
+          description: 'Only for text: typed on the phone, the TV searches for it'
       additionalProperties: false
     RemoteCommandResponse:
       type: object
-      required: [id, type, itemId, positionMs, from]
+      required: [id, type, itemId, positionMs, from, key, text]
       properties:
+        key:
+          type: [string, "null"]
+          description: 'A remote key'
+        text:
+          type: [string, "null"]
+          description: 'Typed text'
         id:
           type: integer
           format: int64
@@ -9449,8 +11820,11 @@ components:
       additionalProperties: false
     LibraryResponse:
       type: object
-      required: [id, name, type, folders, supported, metadataLanguage, inbox]
+      required: [id, name, type, folders, supported, metadataLanguage, inbox, vault]
       properties:
+        vault:
+          type: boolean
+          description: 'Vault: hidden behind the vault PIN until a session unlocks it'
         metadataLanguage:
           type: [string, "null"]
           description: 'The library metadata language; null = by the server'
@@ -9474,6 +11848,9 @@ components:
     LibraryUpdateRequest:
       type: object
       properties:
+        vault:
+          type: [boolean, "null"]
+          description: 'Vault; omitted = unchanged'
         metadataLanguage:
           type: [string, "null"]
           description: 'The library metadata language; an empty string = by the server'

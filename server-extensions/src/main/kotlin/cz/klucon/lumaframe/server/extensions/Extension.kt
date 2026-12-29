@@ -190,6 +190,11 @@ data class ExtensionManifest(
      */
     val publicStreams: Boolean = false,
     /**
+     * Internet radio (`"liveKind": "radio"`, big test 28. 12.): the stations of the live TV add-on belong to the Radio library,
+     * not to live TV – no guide, no recordings, no channel administration.
+     */
+    val radio: Boolean = false,
+    /**
      * An enrichment add-on: the IDs of base add-ons whose data it enriches (for example Wikipedia → TMDB). It does not search
      * itself – it works only with IDs from an enabled base add-on.
      */

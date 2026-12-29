@@ -14,22 +14,40 @@ import cz.klucon.lumaframe.server.library.LibraryScanner
 import cz.klucon.lumaframe.server.library.ScanService
 import cz.klucon.lumaframe.server.library.renamer.MediaRenamer
 import cz.klucon.lumaframe.server.platform.FolderBrowser
+import cz.klucon.lumaframe.server.playback.OfflineManager
+import cz.klucon.lumaframe.server.playback.TranscodeManager
 import cz.klucon.lumaframe.server.storage.AccountStore
+import cz.klucon.lumaframe.server.storage.BackupSettings
 import cz.klucon.lumaframe.server.storage.BookQueries
 import cz.klucon.lumaframe.server.storage.CatalogQueries
 import cz.klucon.lumaframe.server.storage.CatalogStore
+import cz.klucon.lumaframe.server.storage.DeviceStore
+import cz.klucon.lumaframe.server.storage.DisplayBoardStore
 import cz.klucon.lumaframe.server.storage.FavoriteStore
+import cz.klucon.lumaframe.server.storage.HealthQueries
 import cz.klucon.lumaframe.server.storage.JobQueue
+import cz.klucon.lumaframe.server.storage.LibraryExportQueries
 import cz.klucon.lumaframe.server.storage.MediaManagerQueries
+import cz.klucon.lumaframe.server.storage.MediaRequestStore
+import cz.klucon.lumaframe.server.storage.MetadataHistoryStore
 import cz.klucon.lumaframe.server.storage.NotificationStore
 import cz.klucon.lumaframe.server.storage.OverrideStore
+import cz.klucon.lumaframe.server.storage.PersonStore
+import cz.klucon.lumaframe.server.storage.PhoneBackupStore
 import cz.klucon.lumaframe.server.storage.PlaylistStore
 import cz.klucon.lumaframe.server.storage.ProfileStore
+import cz.klucon.lumaframe.server.storage.QueueQueries
 import cz.klucon.lumaframe.server.storage.RandomQueries
 import cz.klucon.lumaframe.server.storage.RenamePlanStore
 import cz.klucon.lumaframe.server.storage.ScanStore
+import cz.klucon.lumaframe.server.storage.SceneBookmarkStore
+import cz.klucon.lumaframe.server.storage.ServerBackups
 import cz.klucon.lumaframe.server.storage.SetupStore
+import cz.klucon.lumaframe.server.storage.SmartCollectionStore
+import cz.klucon.lumaframe.server.storage.TodayQueries
 import cz.klucon.lumaframe.server.storage.UserAdminStore
+import cz.klucon.lumaframe.server.storage.UserDataStore
+import cz.klucon.lumaframe.server.storage.VirtualChannelStore
 import cz.klucon.lumaframe.server.storage.WritePlanStore
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -44,6 +62,7 @@ import kotlinx.serialization.serializer
 import org.yaml.snakeyaml.Yaml
 import java.io.File
 import java.lang.reflect.Proxy
+import java.nio.file.Path
 import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -97,11 +116,11 @@ class ApiContractTest {
                                 ServerInfo("Test", "0", "id"),
                                 env,
                                 emptyList(),
-                                tasks =
-                                    cz.klucon.lumaframe.server.storage.TaskScheduler(
-                                        cz.klucon.lumaframe.server.storage
-                                            .TaskStore(ds),
-                                    ),
+                                tasks = tasks(ds),
+                                webhooks = webhooks(ds),
+                                devices =
+                                    DeviceStore(ds),
+                                backup = backup(setupStore),
                             ) { true },
                     profiles = profiles,
                     scans = scans,
@@ -144,6 +163,37 @@ class ApiContractTest {
         )
     }
 
+    private fun tasks(ds: DataSource) =
+        cz.klucon.lumaframe.server.storage.TaskScheduler(
+            cz.klucon.lumaframe.server.storage
+                .TaskStore(ds),
+            maintenance =
+                cz.klucon.lumaframe.server.storage.MaintenanceSettings(
+                    cz.klucon.lumaframe.server.storage
+                        .SetupStore(ds),
+                ),
+        )
+
+    private fun webhooks(ds: DataSource): WebhookService {
+        val store =
+            cz.klucon.lumaframe.server.storage
+                .WebhookStore(ds)
+        return WebhookService(
+            store,
+            cz.klucon.lumaframe.server.storage
+                .WebhookFeedQueries(ds),
+            WebhookDispatcher(store),
+        )
+    }
+
+    private fun backup(setupStore: SetupStore) =
+        BackupContext(
+            ServerBackups(kotlin.io.path.createTempDirectory("lumaframe-config"), "test"),
+            BackupSettings(setupStore),
+            { error("no database") },
+            { error("no database") },
+        )
+
     private fun catalogContext(ds: DataSource) =
         CatalogContext(
             CatalogQueries(ds),
@@ -152,28 +202,38 @@ class ApiContractTest {
                     .of("/nonexistent"),
             ),
             health =
-                cz.klucon.lumaframe.server.storage
-                    .HealthQueries(ds),
+                HealthQueries(ds),
             userData =
-                cz.klucon.lumaframe.server.storage
-                    .UserDataStore(ds),
-            people =
-                cz.klucon.lumaframe.server.storage
-                    .PersonStore(ds),
+                UserDataStore(ds),
+            people = PersonStore(ds),
             random = RandomQueries(ds),
+            today = TodayQueries(ds),
+            virtualChannels = VirtualChannelStore(ds),
+            requests =
+                MediaRequestStore(ds),
+            queue = QueueQueries(ds),
             books = BookQueries(ds),
             favorites = FavoriteStore(ds),
+            bookmarks = SceneBookmarkStore(ds),
+            phoneBackup = PhoneBackupStore(ds),
             notifications = NotificationStore(ds),
             playlists = PlaylistStore(ds),
             collections =
-                cz.klucon.lumaframe.server.storage
-                    .SmartCollectionStore(ds),
+                SmartCollectionStore(ds),
             live = LiveTvContext.create(extensions(ds), ds, "ffmpeg", kotlin.io.path.createTempDirectory("lumaframe-live")),
             mediaManager = MediaManagerQueries(ds),
             identification = identification(ds),
             subtitles = subtitles(ds),
             downloads = downloads(ds),
             overrides = OverrideStore(ds),
+            metadataHistory =
+                MetadataHistoryStore(ds),
+            libraryExport =
+                LibraryExportQueries(ds),
+            devices =
+                DeviceStore(ds),
+            displayBoards =
+                DisplayBoardStore(ds),
             mediaWriter =
                 cz.klucon.lumaframe.server.library.writer.MediaWriter(
                     CatalogQueries(ds),
@@ -192,13 +252,8 @@ class ApiContractTest {
                     cz.klucon.lumaframe.server.storage
                         .StreamletQueries(ds),
                 ),
-            transcodes =
-                cz.klucon.lumaframe.server.playback
-                    .TranscodeManager(
-                        null,
-                        java.nio.file.Path
-                            .of("/nonexistent"),
-                    ),
+            transcodes = TranscodeManager(null, Path.of("/nonexistent")),
+            offline = OfflineManager(null, Path.of("/nonexistent")),
         )
 
     private fun libraryCheck(ds: DataSource) =
@@ -206,8 +261,7 @@ class ApiContractTest {
             extensions(ds),
             cz.klucon.lumaframe.server.storage
                 .CheckQueries(ds),
-            cz.klucon.lumaframe.server.storage
-                .HealthQueries(ds),
+            HealthQueries(ds),
             cz.klucon.lumaframe.server.storage
                 .IgnoreStore(ds),
             { emptyList() },

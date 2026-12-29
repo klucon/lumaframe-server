@@ -131,4 +131,16 @@ class NotificationStoreTest {
         store.purge(Instant.now().plus(NotificationStore.RETENTION).plusSeconds(60))
         assertEquals(emptyList(), list(admin, 1, admin = true))
     }
+
+    /** Big test 27. 12.: a download leads to its library, a failed download to the add-on page. */
+    @Test
+    fun linksOfDownloads() {
+        val admin = user("spravce", "admin")
+        val library = id("INSERT INTO library (name, type) VALUES ('YouTube', 'mixed')")
+        store.notifyAdmins(NotificationKind.DOWNLOADED, "YT-DLP", amount = 1, link = NotificationLink(library, "ytb-dl"))
+        store.problem("download:1", NotificationKind.DOWNLOAD_FAILED, "YT-DLP", "Video: x", NotificationLink(extensionId = "ytb-dl"))
+        val (failed, downloaded) = list(admin, library, admin = true)
+        assertEquals(NotificationLink(library, "ytb-dl"), downloaded.link)
+        assertEquals(NotificationLink(null, "ytb-dl"), failed.link)
+    }
 }

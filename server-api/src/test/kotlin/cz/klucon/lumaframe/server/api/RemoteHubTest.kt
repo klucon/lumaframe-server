@@ -7,6 +7,8 @@ package cz.klucon.lumaframe.server.api
 import cz.klucon.lumaframe.server.auth.AuthenticatedSession
 import cz.klucon.lumaframe.server.domain.Role
 import cz.klucon.lumaframe.server.domain.User
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +36,19 @@ class RemoteHubTest {
             assertEquals(42L, got.single().itemId)
             assertEquals(60_000L, got.single().positionMs)
             assertEquals("Ondřej", got.single().from)
+        }
+
+    @Test
+    fun `phone keys and typed text reach the TV`() =
+        runBlocking {
+            val tv = hub.touch("tv", session(1, "Sony"), "Sony")
+            val target = hub.target(1, "tv")!!
+            hub.send(target, RemoteCommandRequest("key", key = "ok"), "Mobil")
+            hub.send(target, RemoteCommandRequest("text", text = "Pelíšky"), "Mobil")
+            val got = hub.await(tv, 1000)
+            assertEquals(listOf("key", "text"), got.map { it.type })
+            assertEquals("ok", got[0].key)
+            assertEquals("Pelíšky", got[1].text)
         }
 
     @Test
@@ -80,4 +95,14 @@ class RemoteHubTest {
         hub.leave("tv")
         assertTrue(hub.targets(1, null).isEmpty())
     }
+
+    @Test
+    fun `signing off while waiting ends the wait without an error`() =
+        runBlocking {
+            val tv = hub.touch("tv", session(1), "Sony")
+            val waiting = async { hub.await(tv, 5_000) }
+            delay(100)
+            hub.leave("tv")
+            assertEquals(emptyList(), waiting.await())
+        }
 }

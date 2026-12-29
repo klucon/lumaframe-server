@@ -195,4 +195,6 @@ internal fun Route.userListRoutes(
 ) {
     catalog.favorites?.let { favoriteRoutes(catalog, it, profiles, auth) }
     catalog.playlists?.let { playlistRoutes(catalog, it, profiles, auth) }
+    catalog.bookmarks?.let { bookmarkRoutes(catalog, it, profiles, auth) }
+    catalog.phoneBackup?.let { phoneBackupRoutes(it, profiles, auth) }
 }

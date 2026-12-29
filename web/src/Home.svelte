@@ -5,6 +5,7 @@
   import ExternalVideoPlayer from './ExternalVideoPlayer.svelte'
   import VodTitle from './VodTitle.svelte'
   import LiveTv from './LiveTv.svelte'
+  import Radio from './Radio.svelte'
   import { ADDON_TYPES } from './types.js'
   import LivePlayer from './LivePlayer.svelte'
   import { sourceKey, uniqueSources, vodSource } from './vod.js'
@@ -15,6 +16,7 @@
   import Collection from './Collection.svelte'
   import Folders from './Folders.svelte'
   import Timeline from './Timeline.svelte'
+  import Memories from './Memories.svelte'
   import Search from './Search.svelte'
   import { reloadIfUpdated } from './version.js'
   import { playQueue } from './queue.svelte.js'
@@ -25,6 +27,7 @@
   import Person from './Person.svelte'
   import Poster from './Poster.svelte'
   import { qualityBadge } from './media.js'
+  import { together, joinTogether, leaveTogether } from './together.svelte.js'
   import Player from './Player.svelte'
   import Remote from './Remote.svelte'
   import Stats from './Stats.svelte'
@@ -32,9 +35,12 @@
   import { onDestroy as onLeave } from 'svelte'
   import { clock, plural } from './i18n.js'
   import Row from './Row.svelte'
+  import Reader from './Reader.svelte'
+  import Display from './Display.svelte'
   import Pair from './Pair.svelte'
   import Hero from './Hero.svelte'
   import NotificationBell from './NotificationBell.svelte'
+  import { pinType } from './pin.js'
   import ReminderToast from './ReminderToast.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import { fade } from 'svelte/transition'
@@ -49,6 +55,8 @@
       { label: tx.stats.menu, icon: 'activity', href: '#/stats' },
       // Pairing gives the device a main profile session – the server rejects it for a restricted profile.
       owner && { label: tx.pair.menu, icon: 'tv', href: '#/pair' },
+      // Vault: hidden libraries behind a PIN
+      vault?.available && (vault.unlocked ? { label: tx.vault.lock, icon: 'key', run: lockVault } : { label: tx.vault.unlock, icon: 'key', run: () => (vaultPrompt = true) }),
     ]
       .filter(Boolean)
       .sort((a, b) => a.label.localeCompare(b.label, tx.code)),
@@ -58,7 +66,25 @@
   let playerHost = $state(null)
   let hasProfiles = $state(false)
   let libraries = $state(null)
-  let continuing = $state([])
+  let vault = $state(null)
+  let vaultPrompt = $state(false)
+  let vaultPin = $state('')
+  let vaultError = $state('')
+  api.vault.state().then((v) => (vault = v)).catch(() => {})
+  async function unlockVault(e) {
+    e.preventDefault()
+    try {
+      await api.vault.unlock(vaultPin)
+      location.reload()
+    } catch (err) {
+      vaultError = err.message ?? String(err)
+      vaultPin = ''
+    }
+  }
+  async function lockVault() {
+    await api.vault.lock().catch(() => {})
+    location.reload()
+  }
   let nextUp = $state([])
 
   // Simple routing by the part of the address after # (Back and page reload work).
@@ -69,6 +95,10 @@
       const providerId = q.get('providerId')
       return { name: 'vod-' + external[1], source: external[2] + ':' + external[3] + (providerId ? ':' + providerId : ''), vod: q.getAll('vod') }
     }
+    const display = location.hash.match(/^#\/display(?:\/(\d+))?$/)
+    if (display) return { name: 'display', id: display[1] ? Number(display[1]) : null }
+    const room = location.hash.match(/^#\/together\/([A-Za-z0-9]{6})$/)
+    if (room) return { name: 'together', code: room[1] }
     const remote = location.hash.match(/^#\/remote\/([a-f0-9]{1,64})$/)
     if (remote) return { name: 'remote', target: remote[1] }
     const stats = location.hash.match(/^#\/stats(?:\/(\d{4}))?$/)
@@ -84,12 +114,23 @@
       const q = new URLSearchParams(s[1] ?? '')
       return { name: 'search', id: null, q: q.get('q') ?? '', person: q.get('person') ?? '' }
     }
-    const m = location.hash.match(/^#\/(library|item|play|person|collection)\/(\d+)(?:\?(.*))?/)
+    const m = location.hash.match(/^#\/(library|item|play|person|collection|read)\/(\d+)(?:\?(.*))?/)
     if (!m) return { name: 'home', id: null, genre: '', sort: '', folder: '', sub: '', view: '', month: '', file: null, t: null }
     const q = new URLSearchParams(m[3] ?? '')
-    return { name: m[1], id: Number(m[2]), genre: q.get('genre') ?? '', sort: q.get('sort') ?? '', folder: q.get('folder') ?? '', sub: q.get('sub') ?? '', view: q.get('view') ?? '', month: q.get('month') ?? '', file: q.get('file') ? Number(q.get('file')) : null, t: q.get('t') ? Number(q.get('t')) : null, vod: q.getAll('vod'), author: q.get('author') ?? '', series: q.get('series') ?? '', copies: q.getAll('copy').filter((v) => /^\d+$/.test(v)).map(Number).filter((id) => id !== Number(m[2])) }
+    return { name: m[1], id: Number(m[2]), genre: q.get('genre') ?? '', sort: q.get('sort') ?? '', folder: q.get('folder') ?? '', sub: q.get('sub') ?? '', view: q.get('view') ?? '', month: q.get('month') ?? '', event: /^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(q.get('event') ?? '') ? q.get('event') : '', file: q.get('file') ? Number(q.get('file')) : null, t: q.get('t') ? Number(q.get('t')) : null, vod: q.getAll('vod'), author: q.get('author') ?? '', series: q.get('series') ?? '', copies: q.getAll('copy').filter((v) => /^\d+$/.test(v)).map(Number).filter((id) => id !== Number(m[2])) }
   }
   let route = $state(parseRoute())
+  // An invitation link #/together/CODE: join the room, then its title opens at the room position.
+  let roomError = $state('')
+  async function openRoom(code) {
+    roomError = ''
+    try {
+      await joinTogether(code)
+    } catch (e) {
+      roomError = e?.status === 403 ? tx.together.notVisible : tx.together.noRoom
+    }
+  }
+  if (route.name === 'together') openRoom(route.code)
   // The Play on… / Continue on… receiver: another device starts a title here or stops the player.
   const stopReceiver = startReceiver((c) => {
     if (c.type === 'play') location.hash = playHash(c)
@@ -119,6 +160,9 @@
   function routeChanged() {
     navOpen = false
     route = parseRoute()
+    // Watching together ends by leaving the player (the next title of the room opens a player again).
+    if (together.code && route.name !== 'play' && route.name !== 'together') leaveTogether()
+    if (route.name === 'together') openRoom(route.code)
     loadVideoAddons()
     reloadIfUpdated(route.name === 'play' || route.name === 'vod-play')
     window.scrollTo(0, 0)
@@ -159,9 +203,10 @@
     videos: 'M3 5h18v14H3zM10 9v6l5-3z',
     vod: 'M2 7h20v12H2zM7 3l5 4 5-4M10 10v6l5-3z',
     livetv: 'M2 7h20v12H2zM7 3l5 4 5-4M6 22h12',
+    radio: 'M3 9h18v11H3zM7 9l10-5M16 14.5a2 2 0 1 0 0 .01M6 13h5M6 16h5',
   }
   // The colour tint of a tile by type (within the dark theme).
-  const TINT = { movies: '#5b3fd6', shows: '#2f6fd0', mixed: '#c9822b', music: '#c0397a', audiobooks: '#8a4fc7', podcasts: '#2b9a8a', photos: '#3b9a4f', books: '#9a6b3b', comics: '#c94f3b', musicvideos: '#b03fb0', videos: '#c0392b', vod: '#1f8f6a', livetv: '#c2410c' }
+  const TINT = { movies: '#5b3fd6', shows: '#2f6fd0', mixed: '#c9822b', music: '#c0397a', audiobooks: '#8a4fc7', podcasts: '#2b9a8a', photos: '#3b9a4f', books: '#9a6b3b', comics: '#c94f3b', musicvideos: '#b03fb0', videos: '#c0392b', vod: '#1f8f6a', livetv: '#c2410c', radio: '#0e7490' }
 
   let poll = null
   const busy = (l) => l.scan && (l.scan.state === 'queued' || l.scan.state === 'running')
@@ -184,7 +229,7 @@
     }
   }
 
-  // Home: libraries (first), the intro title, continue watching, recently added in each library, genres.
+  // Home: libraries (first), the intro title, recently added (continue is at the top of each library since the big test) in each library, genres.
   let shelves = $state({})
   let genres = $state(null)
   // Intro: up to 6 titles with fanart, rotating every 8 s (paused on mouse hover and on a hidden browser tab).
@@ -213,11 +258,10 @@
   let pinned = $state([])
   async function load() {
     try {
-      const [libs, data, cont, next, fav] = await Promise.all([api.libraries(), api.profiles(), api.continueWatching(20), api.nextUp({ limit: 20 }).catch(() => []), api.favorites.list().catch(() => ({ items: [] }))])
+      const [libs, data, next, fav] = await Promise.all([api.libraries(), api.profiles(), api.nextUp({ limit: 20 }).catch(() => []), api.favorites.list().catch(() => ({ items: [] }))])
       nextUp = next
       favorites = fav.items
       libraries = libs
-      continuing = cont
       hasProfiles = data.profiles.length > 0
       schedule()
       loadShelves(libs.filter((l) => !ADDON_TYPES.includes(l.type)))
@@ -229,9 +273,8 @@
   /** After a menu action only the rows it concerns are refreshed; the intro titles stay. */
   async function refreshRows() {
     if (route.name !== 'home') return
-    const [cont, next, fav] = await Promise.all([api.continueWatching(20), api.nextUp({ limit: 20 }), api.favorites.list()]).catch(() => [])
-    if (!cont) return
-    continuing = cont
+    const [next, fav] = await Promise.all([api.nextUp({ limit: 20 }), api.favorites.list()]).catch(() => [])
+    if (!next) return
     nextUp = next
     favorites = fav.items
   }
@@ -272,6 +315,15 @@
   const hue = (key) => [...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 11)
 
   let scrolled = $state(false)
+  // Big test 27. 12.: back to the top from long lists – a button and the menu item of the library already open
+  let farDown = $state(false)
+  const toTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
+  function sameLibrary(e, l) {
+    if (location.hash !== `#/library/${l.id}`) return
+    e.preventDefault()
+    navOpen = false
+    toTop()
+  }
   const overlay = $derived(route.name === 'home' || route.name === 'item')
 
   async function logout() {
@@ -285,7 +337,8 @@
   load()
 </script>
 
-<svelte:window onclick={() => { menu = false; navOpen = false }} onkeydown={(e) => e.key === 'Escape' && (menu = false)} onhashchange={routeChanged} onlf-changed={refreshRows} onscroll={() => (scrolled = window.scrollY > 24)} />
+<svelte:window onclick={() => { menu = false; navOpen = false }} onkeydown={(e) => e.key === 'Escape' && (menu = false)} onhashchange={routeChanged} onlf-changed={refreshRows} onscroll={() => { scrolled = window.scrollY > 24; farDown = window.scrollY > 900 }} />
+{#if farDown && !['play', 'vod-play', 'live', 'read', 'display', 'together', 'remote'].includes(route.name)}<button class="to-top" onclick={toTop} title={tx.browse.toTop} aria-label={tx.browse.toTop}><Icon name="chevron-up" size={22} /></button>{/if}
 
 <div class="home">
   <header class="topnav2" class:solid={!overlay || scrolled}>
@@ -296,7 +349,7 @@
     <nav class="topnav2-links" class:open={navOpen} aria-label={tx.home.libraries}>
       <a href="#/" class:active={route.name === 'home'}>{tx.browse.home}</a>
       {#each libraries ?? [] as l (l.id)}
-        <a href="#/library/{l.id}" class:active={(route.name === 'library' && route.id === l.id) || (l.type === 'vod' && ['vod', 'vod-title'].includes(route.name))}>{l.name}</a>
+        <a href="#/library/{l.id}" onclick={(e) => sameLibrary(e, l)} class:active={(route.name === 'library' && route.id === l.id) || (l.type === 'vod' && ['vod', 'vod-title'].includes(route.name))}>{l.name}</a>
       {/each}
     </nav>
     <a class="search-link" href="#/search" class:active={route.name === 'search'} aria-label={tx.search.title} title={tx.search.title}>
@@ -319,6 +372,22 @@
     </div>
   </header>
 
+  {#if vaultPrompt}
+    <div class="vault-backdrop" role="presentation" onclick={() => (vaultPrompt = false)}>
+      <form class="vault-dialog" role="dialog" aria-label={tx.vault.unlock} onclick={(e) => e.stopPropagation()} onsubmit={unlockVault}>
+        <h2>{tx.vault.title}</h2>
+        <p class="muted">{tx.vault.hint}</p>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input type={pinType} class="vault-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" bind:value={vaultPin} autocomplete="off" autofocus required />
+        {#if vaultError}<p class="error">{vaultError}</p>{/if}
+        <div class="vault-row">
+          <button type="button" onclick={() => (vaultPrompt = false)}>{tx.admin.cancel}</button>
+          <button class="primary">{tx.vault.unlock}</button>
+        </div>
+      </form>
+    </div>
+  {/if}
+
   {#if route.name === 'item'}
     {#key route.id}<Item {tx} id={route.id} admin={owner && user.role === 'admin'} libraries={libraries ?? []} vodSources={relatedVod} vodAddons={videoAddons} copies={route.copies} />{/key}
   {:else if route.name === 'vod-title' && primaryVod}
@@ -328,6 +397,10 @@
   {:else if route.name === 'live'}
     <!-- Without {#key}: switching the channel keeps the player in place, so full screen, volume and the previous channel stay. -->
     <LivePlayer {tx} id={route.id} back={libraries?.find((l) => l.type === 'livetv')} />
+  {:else if route.name === 'display'}
+    {#key route.id}<Display {tx} id={route.id} />{/key}
+  {:else if route.name === 'read' && route.file}
+    {#key route.id + ':' + route.file}<Reader {tx} id={route.id} fileId={route.file} at={route.t} />{/key}
   {:else if route.name === 'person'}
     {#key route.id}<Person {tx} id={route.id} />{/key}
   {:else if route.name !== 'home'}
@@ -335,6 +408,8 @@
       {#if route.name === 'library' && currentLibrary}
         {#if currentLibrary.type === 'livetv'}
           {#key currentLibrary.id}<LiveTv {tx} library={currentLibrary} />{/key}
+        {:else if currentLibrary.type === 'radio'}
+          {#key currentLibrary.id}<Radio {tx} library={currentLibrary} />{/key}
         {:else if currentLibrary.type === 'vod'}
           <!-- VOD as a library: content from installed add-ons, filter All · add-ons. -->
           {#if videoAddons.length}
@@ -350,7 +425,9 @@
             <p class="muted">{tx.browse.unsupportedText.replace('{type}', tx.types[currentLibrary.type]).replace('{stage}', tx.browse.stages[currentLibrary.type] ?? '–')}</p>
           </div>
         {:else if currentLibrary.type === 'videos' || currentLibrary.type === 'musicvideos' || currentLibrary.type === 'photos'}
-          {#if currentLibrary.type === 'photos' && route.view === 'timeline'}
+          {#if currentLibrary.type === 'photos' && route.view === 'memories'}
+            {#key currentLibrary.id + '/' + route.event}<Memories {tx} library={currentLibrary} event={route.event} />{/key}
+          {:else if currentLibrary.type === 'photos' && route.view === 'timeline'}
             {#key currentLibrary.id + '/' + route.month}<Timeline {tx} library={currentLibrary} month={route.month} />{/key}
           {:else}
             {#key currentLibrary.id + '/' + route.folder}<Folders {tx} library={currentLibrary} folder={route.folder} initialSub={route.sub} />{/key}
@@ -366,6 +443,8 @@
         <ExternalVideo {tx} addons={videoAddons} initialProvider={route.id} />
       {:else if ['vod', 'vod-title', 'vod-play'].includes(route.name)}
         <p class="muted">{tx.externalVideo.unavailable}</p>
+      {:else if route.name === 'together'}
+        {#if roomError}<p class="error banner" role="alert">{roomError}</p>{:else}<p class="muted">{tx.together.joining}</p>{/if}
       {:else if route.name === 'pair'}
         <Pair {tx} initialCode={route.code} />
       {:else if route.name === 'search'}
@@ -453,16 +532,6 @@
               </div>
             {/each}
           </div>
-        {/if}
-        {#if continuing.length}
-          <Row {tx} title={tx.play.continue}>
-            {#each continuing as c (c.item.id)}
-              <div class="continue-card">
-                <Poster href={c.item.kind === 'audiobook' ? `#/item/${c.item.id}` : `#/play/${c.item.id}`} onclick={c.item.kind === 'audiobook' ? () => playAudiobook(c.item.id) : null} contain={c.item.kind === 'audiobook'} title={c.seriesTitle ? `${c.seriesTitle} · ${c.item.title}` : c.item.title} subtitle={c.durationMs ? tx.play.left.replace('{t}', clock(c.durationMs - c.positionMs)) : clock(c.positionMs)} image={c.item.image} wide width={480} />
-                {#if c.durationMs}<div class="meter thin"><div style="width: {Math.min(100, (c.positionMs / c.durationMs) * 100)}%"></div></div>{/if}
-              </div>
-            {/each}
-          </Row>
         {/if}
         {#if favorites.length}
           <!-- My list -->

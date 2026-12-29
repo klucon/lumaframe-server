@@ -87,6 +87,8 @@ data class AdminSessionResponse(
     val createdAt: String,
     val lastSeenAt: String,
     val current: Boolean,
+    /** Playback capabilities of the device. */
+    val device: DeviceResponse? = null,
 )
 
 @Serializable
@@ -106,6 +108,8 @@ data class LibraryUpdateRequest(
     val metadataLanguage: String? = null,
     /** The "inbox" folder; an empty string = remove, omitted = unchanged. */
     val inbox: String? = null,
+    /** Vault: hidden behind the vault PIN; omitted = unchanged. */
+    val vault: Boolean? = null,
 )
 
 @Serializable
@@ -169,10 +173,16 @@ class AdminContext(
     val events: cz.klucon.lumaframe.server.storage.ServerEventStore? = null,
     /** A newer released version found by the update check; null = none. */
     val update: () -> UpdateResponse? = { null },
+    /** Webhooks; null = disabled (tests). */
+    val webhooks: WebhookService? = null,
+    /** Backup and restore; null = disabled (tests). */
+    val backup: BackupContext? = null,
+    /** Device capabilities in Devices. */
+    val devices: cz.klucon.lumaframe.server.storage.DeviceStore? = null,
     val databaseHealthy: () -> Boolean,
 )
 
-internal fun Library.toResponse() = LibraryResponse(id, name, type.code, libraryFolders, type.supported, metadataLanguage, inbox)
+internal fun Library.toResponse() = LibraryResponse(id, name, type.code, libraryFolders, type.supported, metadataLanguage, inbox, vault)
 
 fun Route.adminRoutes(
     admin: AdminService,
@@ -184,6 +194,8 @@ fun Route.adminRoutes(
     serverEventsRoute(auth, ctx)
     playbackReportRoute(auth, ctx)
     ctx.tasks?.let { taskRoutes(it, auth) }
+    ctx.webhooks?.let { webhookRoutes(it, auth) }
+    ctx.backup?.let { backupRoutes(it, auth) }
     patch("/api/v1/admin/settings") {
         auth.requireAdmin(call) ?: return@patch
         val body = call.receiveOrNull<SettingsRequest>() ?: return@patch
@@ -204,16 +216,18 @@ fun Route.adminRoutes(
     }
     libraryRoutes(admin, auth, scans)
     userRoutes(admin, auth)
-    sessionRoutes(admin, auth)
+    sessionRoutes(admin, auth, ctx.devices)
 }
 
 private fun Route.sessionRoutes(
     admin: AdminService,
     auth: AuthService,
+    devices: cz.klucon.lumaframe.server.storage.DeviceStore?,
 ) {
     get("/api/v1/admin/sessions") {
         auth.requireAdmin(call, csrf = false) ?: return@get
         val mine = call.sessionToken()?.let { AuthService.tokenHash(it) }
+        val capabilities = runCatching { devices?.all() }.getOrNull().orEmpty()
         call.respond(
             admin.sessions().map {
                 AdminSessionResponse(
@@ -225,6 +239,7 @@ private fun Route.sessionRoutes(
                     it.createdAt.toString(),
                     it.lastSeenAt.toString(),
                     current = mine?.startsWith(it.id) == true,
+                    device = capabilities[it.id]?.toResponse(),
                 )
             },
         )

@@ -191,6 +191,27 @@ Provider errors may return a machine code in the `errorCode` field. The runner p
 server translates them into its own messages.
 When updating the server, also replace the runner file `tools/addons/runner.py` and restart the runner service.
 
+### Add-on SDK
+
+`tools/addons/sdk.py` helps with developing an add-on before it reaches the catalog:
+
+```sh
+python3 tools/addons/sdk.py new my-tv --name "My TV" --point live-tv   # skeleton that builds and passes its test
+python3 tools/addons/sdk.py validate build/distributions/lumaframe-addon-my-tv-0.1.0.zip --runtime runtime.json
+python3 tools/addons/sdk.py docs src/main/resources/manifest.json      # settings and permissions as Markdown
+python3 tools/addons/sdk.py probe http://127.0.0.1:8099 --token "$TOKEN" --point live-tv
+```
+
+- `new` writes a Gradle project with the HTTP endpoint and token check, the manifest, `runtime.json` for the first
+  `publish.py --runtime`, a README with the generated settings table, a test, Forgejo CI and the Gradle wrapper.
+- `validate` checks the manifest (and the runtime) by the same rules and limits as the server's descriptor reader and
+  prints every problem at once, so a package is not rejected only at installation. Keep its limits in sync with
+  `AddonDescriptor.kt`.
+- `docs` documents settings (environment variable, type, default) and permissions (domains, addresses from settings,
+  `publicStreams`, server tools, library folders).
+- `probe` calls a locally running add-on like the server does (health, manifest, test, categories, first channel page)
+  and shows the status and response time of each call – a quick local test and performance check.
+
 ## Protocol 2: live TV and the server URL
 
 `apiVersion: 2` extends protocol 1; a protocol 1 add-on works unchanged.
@@ -221,6 +242,15 @@ permission only to playlists you trust.
 
 The runner receives `endpoints` in the command (a list of `host:port`, derived by the server from `url` settings).
 An older runner ignores the field; a protocol 2 add-on then cannot reach the server URL.
+
+### Internet radio
+
+`"liveKind": "radio"` in the signed descriptor (only the `live-tv` point) marks an internet radio add-on. It uses the
+same live TV actions (`/v1/categories`, `/v1/channels`, `/v1/stream`), but its stations belong to the **Radio** library,
+not to live TV: live TV, its guide, recordings, checks and channel administration never see them. The server creates
+the Radio library with the first enabled radio add-on (named after the server language), clients list the stations
+with `GET /api/v1/radio/stations` and play one with `POST /api/v1/live/channels/{id}/play`. The library is left out
+of the library list while no radio add-on is enabled. Changing `liveKind` counts as a permission change.
 
 ### Guide and streams directly from the provider
 

@@ -121,6 +121,58 @@ class TaskSchedulerTest {
     }
 
     @Test
+    fun maintenanceWindow() {
+        var clock = Instant.parse("2026-11-29T10:00:00Z")
+        val maintenance = MaintenanceSettings(SetupStore(db.dataSource), zone)
+        maintenance.write(MaintenanceWindow(LocalTime.of(22, 0), LocalTime.of(6, 0)), offline = false)
+        val scheduler = TaskScheduler(TaskStore(db.dataSource), zone, { clock }, Inline(), maintenance)
+        var scans = 0
+        var light = 0
+        scheduler.register("scan", TaskSchedule.Every(60), heavy = true) {
+            scans++
+            null
+        }
+        scheduler.register("light", TaskSchedule.Every(60)) {
+            light++
+            null
+        }
+        clock = clock.plus(Duration.ofHours(2))
+        scheduler.tick()
+        assertEquals(0 to 1, scans to light, "outside the window only light tasks run")
+        assertTrue(scheduler.list().first { it.key == "scan" }.let { it.heavy && it.waiting })
+        assertTrue(scheduler.runNow("scan"), "Run now ignores the window")
+        assertEquals(1, scans)
+
+        clock = clock.plus(Duration.ofHours(2))
+        scheduler.tick()
+        assertEquals(1, scans, "still outside the window")
+        clock =
+            Instant
+                .parse("2026-11-29T23:30:00Z")
+                .atZone(java.time.ZoneOffset.UTC)
+                .withZoneSameLocal(zone)
+                .toInstant()
+        scheduler.tick()
+        assertEquals(2, scans, "the waiting task starts when the window opens")
+        assertFalse(scheduler.list().first { it.key == "scan" }.waiting)
+
+        maintenance.write(null, offline = false)
+        assertNull(maintenance.window())
+    }
+
+    @Test
+    fun windowOverMidnight() {
+        val w = MaintenanceWindow(LocalTime.of(22, 0), LocalTime.of(6, 0))
+        assertTrue(LocalTime.of(23, 0) in w && LocalTime.of(5, 59) in w)
+        assertFalse(LocalTime.of(6, 0) in w || LocalTime.of(12, 0) in w)
+        val day = MaintenanceWindow(LocalTime.of(1, 0), LocalTime.of(5, 0))
+        assertTrue(LocalTime.of(1, 0) in day)
+        assertFalse(LocalTime.of(5, 0) in day)
+        assertNull(MaintenanceWindow.time("25:00"))
+        assertNull(MaintenanceWindow.time("1:00"))
+    }
+
+    @Test
     fun dayCount() {
         val scheduler = TaskScheduler(TaskStore(db.dataSource), zone, { Instant.parse("2026-11-29T10:00:00Z") }, Inline())
         scheduler.register("sessions", TaskSchedule.Daily(LocalTime.of(5, 0)), days = 7) { null }

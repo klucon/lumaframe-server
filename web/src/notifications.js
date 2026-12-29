@@ -14,6 +14,8 @@ export function describe(tx, n) {
       return { title: title(t.downloadFailed), text: n.detail }
     case 'disk-low':
       return { title: t.diskLow, text: t.diskFree.replace('{free}', () => n.detail ?? '').replace('{disk}', () => n.subject) }
+    case 'folder-missing':
+      return { title: title(t.folderMissing), text: n.detail }
     case 'task-failed':
       return { title: t.taskFailed.replace('{subject}', () => tx.admin.tasks.names[n.subject]?.[0] ?? n.subject), text: n.detail }
     case 'live-outage':
@@ -22,6 +24,10 @@ export function describe(tx, n) {
       return { title: n.subject, text: tx.recordings.recordedText.replace('{channel}', () => n.detail ?? '') }
     case 'recording-failed':
       return { title: tx.recordings.problem.replace('{subject}', () => n.subject), text: tx.recordings.errors[n.detail] ?? tx.recordings.errors.failed }
+    case 'request-new':
+      return { title: title(t.requestNew), text: n.detail }
+    case 'request-answered':
+      return { title: title(t.requestAnswered), text: tx.requests.statuses[n.detail] ?? n.detail }
     default:
       return { title: null, text: null }
   }

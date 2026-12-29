@@ -19,6 +19,9 @@
   // svelte-ignore state_referenced_locally
   let inbox = $state(initial?.inbox ? [initial.inbox] : [])
   const inboxAllowed = $derived(['movies', 'shows', 'mixed'].includes(type))
+  // Vault: sent only on change.
+  // svelte-ignore state_referenced_locally
+  let vault = $state(initial?.vault ?? false)
 
   // VOD: a library without folders, content from add-ons; the type cannot be swapped with a library with folders.
   const addonBacked = $derived(ADDON_TYPES.includes(type))
@@ -28,7 +31,8 @@
     const sent = addonBacked ? [] : folders
     const inboxNow = inboxAllowed ? (inbox[0] ?? '') : ''
     const inboxChange = initial && inboxNow !== (initial.inbox ?? '') ? { inbox: inboxNow } : {}
-    const ok = await onsubmit(initial ? { name, type, folders: sent, metadataLanguage, ...inboxChange } : { name, type, folders: sent })
+    const vaultChange = initial && vault !== (initial.vault ?? false) ? { vault } : {}
+    const ok = await onsubmit(initial ? { name, type, folders: sent, metadataLanguage, ...inboxChange, ...vaultChange } : { name, type, folders: sent })
     if (ok && !initial) {
       name = ''
       folders = []
@@ -50,12 +54,16 @@
     </label>
   {/if}
   {#if addonBacked}
-    <p class="muted small">{type === 'livetv' ? tx.admin.liveLibraryHelp : tx.admin.vodLibraryHelp}</p>
+    <p class="muted small">{type === 'livetv' ? tx.admin.liveLibraryHelp : type === 'radio' ? tx.admin.radioLibraryHelp : tx.admin.vodLibraryHelp}</p>
   {:else}
     <FolderPicker {tx} load={loadFolders} bind:selected={folders} {onerror} />
     {#if initial && inboxAllowed}
       <FolderPicker {tx} load={loadFolders} bind:selected={inbox} {onerror} single label={tx.admin.inbox} help={tx.admin.inboxHelp} />
     {/if}
+  {/if}
+  {#if initial}
+    <label class="check"><input type="checkbox" bind:checked={vault} /> {tx.vault.library}</label>
+    <p class="muted small">{tx.vault.libraryHelp}</p>
   {/if}
   <div class="row">
     {#if oncancel}<button type="button" onclick={oncancel}>{tx.admin.cancel}</button>{/if}

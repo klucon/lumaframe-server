@@ -75,6 +75,8 @@ data class LibraryResponse(
     val metadataLanguage: String?,
     /** The "inbox" folder; null = the library has none. */
     val inbox: String? = null,
+    /** Vault: hidden behind the vault PIN. */
+    val vault: Boolean = false,
 )
 
 @Serializable

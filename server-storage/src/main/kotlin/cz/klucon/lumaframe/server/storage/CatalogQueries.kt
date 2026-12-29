@@ -127,6 +127,13 @@ data class GenreCount(
     val count: Int,
 )
 
+/** A letter of the quick jump: [first] = the position of its first title in the list by title, [count] titles. */
+data class LibraryLetter(
+    val letter: String,
+    val first: Int,
+    val count: Int,
+)
+
 /**
  * Catalog reading for clients. Lists are paged with a cursor (stable even during a concurrent scan) in ICU
  * collation; the cursor is an opaque string.
@@ -170,6 +177,48 @@ class CatalogQueries(
             return i
         }
     }
+
+    /**
+     * Quick jump (big test 27. 12.): the first letters of the titles in the order of [page] by title, each with the
+     * position of its first title and the count; anything but a letter (numbers, quotes) is `#`.
+     */
+    fun letters(
+        libraryId: Long,
+        kinds: Set<String>?,
+        genre: String? = null,
+    ): List<LibraryLetter> {
+        val q = PageQuery(libraryId, kinds, genre, ItemSort.TITLE, null)
+        val letter = "CASE WHEN substr(i.sort_title, 1, 1) ~ '^[[:alpha:]]' THEN upper(substr(i.sort_title, 1, 1)) ELSE '#' END"
+        return dataSource.connection.use { c ->
+            c
+                .prepareStatement(
+                    "SELECT letter, min(rn) - 1 AS first, count(*)::int AS n FROM (SELECT $letter AS letter, " +
+                        "row_number() OVER (ORDER BY ${q.order}) AS rn FROM item i WHERE ${q.where}) s GROUP BY letter ORDER BY first",
+                ).use { st ->
+                    q.bind(c, st)
+                    st.executeQuery().use { rs ->
+                        buildList { while (rs.next()) add(LibraryLetter(rs.getString(1), rs.getInt(2), rs.getInt(3))) }
+                    }
+                }
+        }
+    }
+
+    /** For the administration menu: (assigned to a provider by hand, some field locked). */
+    fun menuFlags(itemId: Long): Pair<Boolean, Boolean> =
+        dataSource.connection.use { c ->
+            c
+                .prepareStatement(
+                    "SELECT EXISTS (SELECT 1 FROM item_provider_metadata WHERE item_id = ? AND manual), " +
+                        "EXISTS (SELECT 1 FROM item_override WHERE item_id = ? AND locked)",
+                ).use { st ->
+                    st.setLong(1, itemId)
+                    st.setLong(2, itemId)
+                    st.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getBoolean(1) to rs.getBoolean(2)
+                    }
+                }
+        }
 
     fun page(
         libraryId: Long,

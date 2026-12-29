@@ -24,6 +24,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -45,6 +46,8 @@ data class ProgressRequest(
     val durationMs: Long? = null,
     /** Playback quality from the player (totals since the start of watching); the TV client does not send it yet. */
     val stats: PlaybackStatsRequest? = null,
+    /** The player state for webhook events: playing | paused | stopped; null = playing. */
+    val state: String? = null,
 )
 
 @Serializable
@@ -81,6 +84,29 @@ data class PlaybackRequest(
     val audioTrack: Int? = null,
     /** Only for transcoding: transcode the video too, even if it could be copied (the client did not play the remuxed stream). */
     val transcode: Boolean = false,
+)
+
+/** Contents of a book for the reader. */
+@Serializable
+data class BookContentsResponse(
+    /** epub | cbz | pdf */
+    val format: String,
+    /** EPUB chapters in reading order; each opens at `/api/v1/files/{id}/book/part/{chapter}`. */
+    val chapters: List<String>,
+    /** CBZ pages at `/api/v1/files/{id}/book/page/{n}`, counted from 0. */
+    val pages: Int,
+    val rightToLeft: Boolean,
+    /** EPUB: the table of contents (big test 27. 12.); empty when the book has none. */
+    val toc: List<BookTocResponse>,
+)
+
+/** A table of contents entry: [chapter] = index in chapters, [anchor] = the fragment within it, [level] from 0. */
+@Serializable
+data class BookTocResponse(
+    val title: String,
+    val chapter: Int,
+    val anchor: String?,
+    val level: Int,
 )
 
 @Serializable
@@ -153,13 +179,20 @@ internal fun videoType(path: String): ContentType =
         "avi" -> ContentType("video", "x-msvideo")
         "ts", "m2ts", "mts" -> ContentType("video", "mp2t")
         "ogv" -> ContentType("video", "ogg")
-        "epub" -> ContentType("application", "epub+zip")
-        "pdf" -> ContentType.Application.Pdf
-        "mobi", "azw", "azw3" -> ContentType("application", "x-mobipocket-ebook")
-        "fb2" -> ContentType("application", "x-fictionbook+xml")
-        "djvu" -> ContentType("image", "vnd.djvu")
-        else -> ContentType.Application.OctetStream
+        else -> BOOK_TYPES[path.substringAfterLast('.').lowercase()] ?: ContentType.Application.OctetStream
     }
+
+private val BOOK_TYPES =
+    mapOf(
+        "epub" to ContentType("application", "epub+zip"),
+        "pdf" to ContentType.Application.Pdf,
+        "cbz" to ContentType("application", "vnd.comicbook+zip"),
+        "mobi" to ContentType("application", "x-mobipocket-ebook"),
+        "azw" to ContentType("application", "x-mobipocket-ebook"),
+        "azw3" to ContentType("application", "x-mobipocket-ebook"),
+        "fb2" to ContentType("application", "x-fictionbook+xml"),
+        "djvu" to ContentType("image", "vnd.djvu"),
+    )
 
 /**
  * Direct play: the file is streamed without transcoding with HTTP Range support (seeking in the player),
@@ -175,6 +208,9 @@ fun Route.playbackRoutes(
     progressRoutes(catalog, profiles, auth, store)
     chapterRoute(catalog, profiles, auth)
     decisionRoute(catalog, profiles, auth)
+    catalog.devices?.let { deviceRoutes(it, auth) }
+    bookRoutes(catalog, profiles, auth)
+    catalog.displayBoards?.let { displayRoutes(it, catalog, profiles, auth) }
     get("/api/v1/subtitles/{name}") {
         val session =
             auth.sessionOf(call) ?: return@get call.respondProblem(HttpStatusCode.Unauthorized, "unauthorized", "You are not signed in")
@@ -196,7 +232,9 @@ fun Route.playbackRoutes(
     get("/api/v1/continue") {
         val session =
             auth.sessionOf(call) ?: return@get call.respondProblem(HttpStatusCode.Unauthorized, "unauthorized", "You are not signed in")
-        val visible = profiles.visibleLibraries(session).map { it.id }
+        // ?library= (big test 27. 12.): only one library – the Continue row at the top of each library
+        val library = call.request.queryParameters["library"]?.toLongOrNull()
+        val visible = profiles.visibleLibraries(session).map { it.id }.filter { library == null || it == library }
         val limit =
             call.request.queryParameters["limit"]
                 ?.toIntOrNull()
@@ -224,7 +262,10 @@ private fun Route.decisionRoute(
 ) {
     post("/api/v1/files/{id}/playback") {
         val session = auth.requireSessionWithCsrf(call) ?: return@post
-        val body = call.receiveOrNull<PlaybackRequest>()?.withProfileLanguage { profiles.preferences.get(session) } ?: return@post
+        val body =
+            call.receiveOrNull<PlaybackRequest>()?.withProfileLanguage { profiles.preferences.get(session) }?.let {
+                call.deviceAdjusted(catalog.devices, it)
+            } ?: return@post
         val visible = profiles.visibleLibraries(session).map { it.id }.toSet()
         val fileId = call.parameters["id"]?.toLongOrNull()
         val info = fileId?.let { catalog.queries.fileInfo(it) }?.takeIf { it.first in visible }
@@ -270,6 +311,12 @@ private fun Route.progressRoutes(
         val saved = store.saveProgress(session.user.id, session.profileId, id, body.positionMs, body.durationMs)
         call.sessionToken()?.let { token -> catalog.playbackLog?.progress(AuthService.tokenHash(token), session, id, body) }
         call.respond(saved.toResponse())
+    }
+    // Remove from Continue watching (big test 27. 12.): the position goes back to the start, watched stays as it was.
+    delete("/api/v1/items/{id}/progress") {
+        val session = auth.requireSessionWithCsrf(call) ?: return@delete
+        val id = call.visibleItem(catalog, profiles, session) ?: return@delete
+        call.respond(store.saveProgress(session.user.id, session.profileId, id, 0, null).toResponse())
     }
     post("/api/v1/items/{id}/played") {
         val session = auth.requireSessionWithCsrf(call) ?: return@post

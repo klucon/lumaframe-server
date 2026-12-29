@@ -5,6 +5,8 @@
 package cz.klucon.lumaframe.server.api
 
 import cz.klucon.lumaframe.server.auth.AuthService
+import cz.klucon.lumaframe.server.storage.MaintenanceSettings
+import cz.klucon.lumaframe.server.storage.MaintenanceWindow
 import cz.klucon.lumaframe.server.storage.TaskRun
 import cz.klucon.lumaframe.server.storage.TaskScheduler
 import cz.klucon.lumaframe.server.storage.TaskView
@@ -40,6 +42,20 @@ data class TaskResponse(
     /** A configurable number of days (sign-in cleanup); null = the task has none. */
     val days: Int?,
     val defaultDays: Int?,
+    /** A demanding task that starts only in the maintenance window. */
+    val heavy: Boolean = false,
+    /** Due, but waiting for the maintenance window. */
+    val waiting: Boolean = false,
+)
+
+/** The maintenance window for demanding tasks; start and end null = no window. */
+@Serializable
+data class MaintenanceWindowDto(
+    /** HH:MM in the server's time zone. */
+    val start: String? = null,
+    val end: String? = null,
+    /** Downloads for the road (offline conversions) wait for the window too. */
+    val offline: Boolean = false,
 )
 
 @Serializable
@@ -80,6 +96,8 @@ private fun TaskView.toResponse() =
         progressTotal,
         days,
         defaultDays,
+        heavy,
+        waiting,
     )
 
 /** Admin → Scheduled tasks: list, schedule change, enabling and Run now. */
@@ -100,6 +118,7 @@ internal fun Route.taskRoutes(
         }
         call.respond(HttpStatusCode.NoContent)
     }
+    tasks.maintenance?.let { maintenanceRoutes(it, auth) }
     post("/api/v1/admin/tasks/{key}/run") {
         auth.requireAdmin(call) ?: return@post
         if (!tasks.runNow(call.parameters["key"].orEmpty())) {
@@ -107,4 +126,34 @@ internal fun Route.taskRoutes(
         }
         call.respond(HttpStatusCode.Accepted)
     }
+}
+
+/** Admin → Scheduled tasks → Maintenance window. */
+private fun Route.maintenanceRoutes(
+    maintenance: MaintenanceSettings,
+    auth: AuthService,
+) {
+    get("/api/v1/admin/maintenance-window") {
+        auth.requireAdmin(call, csrf = false) ?: return@get
+        val window = maintenance.window()
+        call.respond(MaintenanceWindowDto(window?.start?.toString(), window?.end?.toString(), maintenance.offline()))
+    }
+    put("/api/v1/admin/maintenance-window") {
+        auth.requireAdmin(call) ?: return@put
+        val body = call.receiveOrNull<MaintenanceWindowDto>() ?: return@put
+        val none = body.start.isNullOrBlank() && body.end.isNullOrBlank()
+        val window = if (none) null else body.window()
+        if (!none && window == null) {
+            return@put call.respondProblem(HttpStatusCode.BadRequest, "invalid-request", "Invalid maintenance window", "maintenance-window")
+        }
+        maintenance.write(window, body.offline)
+        call.respond(HttpStatusCode.NoContent)
+    }
+}
+
+/** A valid window from the request; null = invalid times or an empty window. */
+private fun MaintenanceWindowDto.window(): MaintenanceWindow? {
+    val from = MaintenanceWindow.time(start)
+    val to = MaintenanceWindow.time(end)
+    return if (from != null && to != null && from != to) MaintenanceWindow(from, to) else null
 }

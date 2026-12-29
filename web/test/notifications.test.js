@@ -15,7 +15,7 @@ test('notifications: texts by kind', () => {
 
 test('notifications: both languages name all kinds', () => {
   for (const tx of [t('cs'), t('en')]) {
-    assert.equal(Object.keys(tx.notifications.kinds).length, 8)
+    assert.equal(Object.keys(tx.notifications.kinds).length, 11)
     for (const kind of Object.keys(tx.notifications.kinds)) assert.ok(describe(tx, { kind, subject: 'a', detail: 'b', amount: 1 }).title, kind)
   }
 })

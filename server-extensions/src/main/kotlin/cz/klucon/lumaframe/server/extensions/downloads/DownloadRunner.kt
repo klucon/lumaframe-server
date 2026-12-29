@@ -52,8 +52,8 @@ class DownloadRunner(
     private val now: () -> Instant = Instant::now,
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val pollMillis: Long = POLL_MILLIS,
-    /** Results of one add-on after the run ends: (add-on name, items). */
-    private val onResults: (String, List<DownloadedItem>) -> Unit = { _, _ -> },
+    /** Results of one add-on after the run ends: (add-on id, add-on name, items). */
+    private val onResults: (String, String, List<DownloadedItem>) -> Unit = { _, _, _ -> },
 ) {
     private val log = LoggerFactory.getLogger(DownloadRunner::class.java)
     private val active = ConcurrentHashMap<String, List<String>>()
@@ -109,6 +109,7 @@ class DownloadRunner(
         finished.forEach { store.finished(it.id, start, it.result) }
         runCatching {
             onResults(
+                id,
                 registry
                     .list()
                     .firstOrNull { it.manifest.id == id }

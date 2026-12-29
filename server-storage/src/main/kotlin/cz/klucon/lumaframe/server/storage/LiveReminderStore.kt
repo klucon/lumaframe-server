@@ -14,6 +14,8 @@ data class LiveReminder(
     val start: Instant,
     val stop: Instant,
     val title: String,
+    /** My TV evening: at the start the TV switches to the channel by itself (after a short countdown). */
+    val autoSwitch: Boolean = false,
 )
 
 /** Programme reminders of the user and profile; finished programmes are deleted on read. */
@@ -33,7 +35,7 @@ class LiveReminderStore(
             }
             c
                 .prepareStatement(
-                    "SELECT station_id, start_at, stop_at, title FROM live_reminder " +
+                    "SELECT station_id, start_at, stop_at, title, auto_switch FROM live_reminder " +
                         "WHERE user_id = ? AND COALESCE(profile_id, 0) = ? ORDER BY start_at, station_id",
                 ).use { st ->
                     st.setLong(1, userId)
@@ -47,6 +49,7 @@ class LiveReminderStore(
                                         rs.getTimestamp(2).toInstant(),
                                         rs.getTimestamp(3).toInstant(),
                                         rs.getString(4),
+                                        rs.getBoolean(5),
                                     ),
                                 )
                             }
@@ -55,7 +58,10 @@ class LiveReminderStore(
                 }
         }
 
-    /** Stores a reminder; false = the channel does not exist or there are too many reminders. */
+    /**
+     * Stores a reminder; an existing one for the same programme only takes the new [LiveReminder.autoSwitch].
+     * false = the channel does not exist or there are too many reminders.
+     */
     fun add(
         userId: Long,
         profileId: Long?,
@@ -70,8 +76,9 @@ class LiveReminderStore(
             count < MAX_REMINDERS &&
                 c
                     .prepareStatement(
-                        "INSERT INTO live_reminder (user_id, profile_id, station_id, start_at, stop_at, title) VALUES (?, ?, ?, ?, ?, ?) " +
-                            "ON CONFLICT DO NOTHING",
+                        "INSERT INTO live_reminder (user_id, profile_id, station_id, start_at, stop_at, title, auto_switch) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, COALESCE(profile_id, (0)::bigint), station_id, start_at) " +
+                            "DO UPDATE SET auto_switch = EXCLUDED.auto_switch",
                     ).use { st ->
                         st.setLong(1, userId)
                         st.setObject(2, profileId, java.sql.Types.BIGINT)
@@ -79,6 +86,7 @@ class LiveReminderStore(
                         st.setTimestamp(4, Timestamp.from(reminder.start))
                         st.setTimestamp(5, Timestamp.from(reminder.stop))
                         st.setString(6, reminder.title)
+                        st.setBoolean(7, reminder.autoSwitch)
                         runCatching { st.executeUpdate() }.isSuccess
                     }
         }

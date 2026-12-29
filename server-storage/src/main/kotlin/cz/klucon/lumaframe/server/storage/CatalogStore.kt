@@ -352,10 +352,7 @@ class CatalogStore(
                 }
             }
             deleteGoneSubtitles(c, entries, idArray)
-            c.prepareStatement("DELETE FROM item_field WHERE item_id = ANY (?) AND NOT locked").use { st ->
-                st.setArray(1, idArray)
-                st.executeUpdate()
-            }
+            deleteGoneFields(c, entries, itemIds, idArray)
         }
         insertFiles(c, entries, itemIds, existingIds)
         insertPairs(
@@ -433,7 +430,10 @@ class CatalogStore(
         }
     }
 
-    /** Fields with their origin; locked fields (user edits) stay unchanged. */
+    /**
+     * Fields with their origin, updated in place: only changed values are written (the metadata history records real
+     * changes); locked fields (user edits) stay unchanged.
+     */
     private fun insertFields(
         c: Connection,
         entries: List<CatalogEntry>,
@@ -443,9 +443,11 @@ class CatalogStore(
         if (rows.isEmpty()) return
         c
             .prepareStatement(
-                "INSERT INTO item_field (item_id, field, value, source) " +
+                "INSERT INTO item_field AS f (item_id, field, value, source) " +
                     "SELECT u.id, u.field, u.value::jsonb, u.source FROM unnest(?::bigint[], ?::text[], ?::text[], ?::text[]) " +
-                    "AS u(id, field, value, source) ON CONFLICT (item_id, field) DO NOTHING",
+                    "AS u(id, field, value, source) ON CONFLICT (item_id, field) DO UPDATE " +
+                    "SET value = EXCLUDED.value, source = EXCLUDED.source " +
+                    "WHERE NOT f.locked AND (f.value, f.source) IS DISTINCT FROM (EXCLUDED.value, EXCLUDED.source)",
             ).use { st ->
                 for (col in 0..3) {
                     st.setArray(col + 1, c.createArrayOf(if (col == 0) "bigint" else "text", rows.map { it[col] }.toTypedArray<Any>()))
@@ -540,6 +542,26 @@ class CatalogStore(
         /** The start of the "field is locked" condition (the field name and the bracket are appended). */
         const val LOCKED = "EXISTS (SELECT 1 FROM item_field f WHERE f.item_id = item.id AND f.locked AND f.field ="
     }
+}
+
+/** Fields the scan no longer found (not locked ones) are deleted; the others are updated in place by insertFields. */
+private fun deleteGoneFields(
+    c: Connection,
+    entries: List<CatalogEntry>,
+    itemIds: List<Long>,
+    existing: java.sql.Array,
+) {
+    val pairs = entries.zip(itemIds).flatMap { (e, id) -> e.fields.keys.map { id to it } }
+    c
+        .prepareStatement(
+            "DELETE FROM item_field f WHERE f.item_id = ANY (?) AND NOT f.locked AND NOT EXISTS " +
+                "(SELECT 1 FROM unnest(?::bigint[], ?::text[]) AS u(id, field) WHERE u.id = f.item_id AND u.field = f.field)",
+        ).use { st ->
+            st.setArray(1, existing)
+            st.setArray(2, c.createArrayOf("bigint", pairs.map { it.first }.toTypedArray()))
+            st.setArray(3, c.createArrayOf("text", pairs.map { it.second }.toTypedArray()))
+            st.executeUpdate()
+        }
 }
 
 /** Subtitles are only updated (upsert by path) – only vanished ones are deleted so their IDs stay stable. */

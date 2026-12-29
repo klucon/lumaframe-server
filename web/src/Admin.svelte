@@ -5,10 +5,14 @@
   import LibraryForm from './LibraryForm.svelte'
   import LibraryAccess from './LibraryAccess.svelte'
   import Profiles from './Profiles.svelte'
+  import MediaRequests from './MediaRequests.svelte'
   import PlaybackPreferences from './PlaybackPreferences.svelte'
   import Extensions from './Extensions.svelte'
   import LiveTvAdmin from './LiveTvAdmin.svelte'
   import ScheduledTasks from './ScheduledTasks.svelte'
+  import Webhooks from './Webhooks.svelte'
+  import DisplayBoards from './DisplayBoards.svelte'
+  import Backup from './Backup.svelte'
   import ServerStatus from './ServerStatus.svelte'
   import MediaHub from './MediaHub.svelte'
   import Icon from './Icon.svelte'
@@ -38,7 +42,15 @@
   let language = $state('cs')
   let accessFor = $state(null)
   let cards = $state({})
-  let health = $state(null)
+  // Library health check (big test 27. 12.): the result under its library, kept for the session (back from a title)
+  let health = $state(JSON.parse(sessionStorage.getItem('lumaframe.health') ?? '{}'))
+  let checking = $state(null)
+  const keepHealth = () => sessionStorage.setItem('lumaframe.health', JSON.stringify(health))
+  function closeHealth(id) {
+    delete health[id]
+    health = { ...health }
+    keepHealth()
+  }
   // Activity: playback history and sign-ins
   let history = $state([])
   let activityTab = $state('playback')
@@ -50,10 +62,14 @@
   // Smoothness rating: no buffering = smooth, short = minor, otherwise a problem
   const smoothness = (h) => (h.error ? 'bad' : h.stalls === 0 ? 'ok' : h.stallMs < 5000 ? 'warn' : 'bad')
 
-  const checkHealth = (l) =>
-    run(async () => {
-      health = { library: l, data: await api.admin.libraryHealth(l.id) }
+  async function checkHealth(l) {
+    checking = l.id
+    await run(async () => {
+      health = { ...health, [l.id]: { data: await api.admin.libraryHealth(l.id), at: new Date().toISOString() } }
+      keepHealth()
     })
+    checking = null
+  }
 
   // An item from a finding opens in the main window.
   // Only an address change: the app router leaves the admin by itself (onhome would rewrite the address to #/).
@@ -100,14 +116,14 @@
           { group: tx.admin.nav.server, items: ['overview', 'status', 'settings', 'users', 'libraries'] },
           { group: tx.admin.nav.playback, items: ['transcoding', 'live'] },
           { group: tx.admin.nav.devices, items: ['devices', 'activity'] },
-          { group: tx.admin.nav.media, items: ['media'] },
+          { group: tx.admin.nav.media, items: ['media', 'requests'] },
           { group: tx.admin.nav.extensions, items: ['extensions'] },
-          { group: tx.admin.nav.advanced, items: ['tasks'] },
+          { group: tx.admin.nav.advanced, items: ['tasks', 'backup', 'webhooks', 'display'] },
         ]
       : [],
   )
-  const icons = { overview: 'dashboard', status: 'health', libraries: 'libraries', users: 'users', devices: 'devices', activity: 'activity', settings: 'general', account: 'account', transcoding: 'transcoding', extensions: 'plug', media: 'film', identify: 'edit', check: 'health', write: 'disk', proposals: 'check', live: 'tv', tasks: 'clock' }
-  const typeIcons = { movies: 'film', shows: 'tv', mixed: 'film', music: 'music', audiobooks: 'mic', podcasts: 'mic', photos: 'image', books: 'book', comics: 'book', musicvideos: 'video', videos: 'video', vod: 'play', livetv: 'tv' }
+  const icons = { overview: 'dashboard', status: 'health', libraries: 'libraries', users: 'users', devices: 'devices', activity: 'activity', settings: 'general', account: 'account', transcoding: 'transcoding', extensions: 'plug', media: 'film', identify: 'edit', check: 'health', write: 'disk', proposals: 'check', live: 'tv', tasks: 'clock', webhooks: 'send', display: 'image', backup: 'disk', requests: 'request' }
+  const typeIcons = { movies: 'film', shows: 'tv', mixed: 'film', music: 'music', audiobooks: 'mic', podcasts: 'mic', photos: 'image', books: 'book', comics: 'book', musicvideos: 'video', videos: 'video', vod: 'play', livetv: 'tv', radio: 'music' }
   // The device icon by the name / User-Agent.
   const deviceIcon = (ua) => (!ua ? 'globe' : /TV|BRAVIA|tvOS/i.test(ua) ? 'tv' : /Android|iPhone|iPad|Mobile/i.test(ua) ? 'phone' : 'globe')
   // Messages as notifications at the bottom right, they disappear by themselves.
@@ -303,6 +319,10 @@
     }
   })
   const saveMetadataLocale = () => run(() => api.admin.setMetadataLocale(metaLanguage, metaCountry), tx.admin.saved)
+
+  // Vault PIN: setting or removing it locks all sessions.
+  let vaultPin = $state('')
+  const saveVaultPin = (pin) => run(async () => { await api.vault.setPin(pin); vaultPin = '' }, tx.admin.saved)
 
   const saveLanguage = () =>
     run(async () => {
@@ -552,13 +572,13 @@
         <div class="rows">
           {#each libraries as l}
             {@const card = cards[l.id]}
-            <article class="row-item lib" class:muted-row={!l.supported && !['vod', 'livetv'].includes(l.type)}>
+            <article class="row-item lib" class:muted-row={!l.supported && !['vod', 'livetv', 'radio'].includes(l.type)}>
               <span class="row-icon big"><Icon name={typeIcons[l.type] ?? 'folder'} size={24} /></span>
               <div class="row-main">
-                <strong>{l.name} <span class="tag">{tx.types[l.type]}</span>{#if !l.supported && !['vod', 'livetv'].includes(l.type)}<span class="tag bad">{tx.browse.unsupported}</span>{/if}</strong>
+                <strong>{l.name} <span class="tag">{tx.types[l.type]}</span>{#if !l.supported && !['vod', 'livetv', 'radio'].includes(l.type)}<span class="tag bad">{tx.browse.unsupported}</span>{/if}</strong>
                 <span class="paths">{#each l.folders as f}<code>{f}</code>{/each}</span>
-                {#if l.type === 'vod' || l.type === 'livetv'}
-                  <span class="lib-meta">{l.type === 'vod' ? tx.admin.vodLibraryHelp : tx.admin.liveLibraryHelp}</span>
+                {#if l.type === 'vod' || l.type === 'livetv' || l.type === 'radio'}
+                  <span class="lib-meta">{l.type === 'vod' ? tx.admin.vodLibraryHelp : l.type === 'radio' ? tx.admin.radioLibraryHelp : tx.admin.liveLibraryHelp}</span>
                 {:else if card}
                   <span class="lib-meta">
                     {countsSummary(tx, card.counts) ?? tx.catalog.empty}
@@ -578,43 +598,45 @@
                   <button class="adm-btn danger" onclick={() => removeLibrary(l.id)}>{tx.yes}</button>
                   <button class="adm-btn ghost" onclick={() => (confirming = null)}>{tx.no}</button>
                 {:else}
-                  {#if !['vod', 'livetv'].includes(l.type)}
+                  {#if !['vod', 'livetv', 'radio'].includes(l.type)}
                     <button class="icon-btn" title={tx.catalog.scan} aria-label={tx.catalog.scan} onclick={() => scanLibrary(l.id)}><Icon name="scan" size={18} /></button>
-                    <button class="icon-btn" title={tx.health.check} aria-label={tx.health.check} onclick={() => checkHealth(l)}><Icon name="health" size={18} /></button>
+                    <button class="icon-btn" class:spinning={checking === l.id} disabled={checking === l.id} title={tx.health.check} aria-label={tx.health.check} onclick={() => checkHealth(l)}><Icon name="health" size={18} /></button>
                   {/if}
                   <button class="icon-btn" title={tx.admin.edit} aria-label={tx.admin.edit} onclick={() => { editing = l.id; adding = false }}><Icon name="edit" size={18} /></button>
                   <button class="icon-btn danger" title={tx.removeLibrary} aria-label={tx.removeLibrary} onclick={() => (confirming = 'lib' + l.id)}><Icon name="trash" size={18} /></button>
                 {/if}
               </div>
             </article>
+            {#if checking === l.id}<p class="muted small health-running" role="status"><Icon name="health" size={16} />{tx.health.running}</p>{/if}
+            {#if health[l.id]}
+            <article class="panel health-panel">
+              <h3 class="panel-title"><Icon name="health" size={18} />{tx.health.title.replace('{name}', l.name)}<button class="more" onclick={() => closeHealth(l.id)} aria-label={tx.health.close}><Icon name="close" size={16} /></button></h3>
+              <p class="muted small health-when">{tx.health.checkedAt.replace('{time}', date(health[l.id].at))} · {plural(tx.health.problems, Object.values(health[l.id].data.counts).reduce((a, n) => a + n, 0))} <button class="link" onclick={() => checkHealth(l)} disabled={checking === l.id}>{tx.health.again}</button></p>
+              {#if Object.keys(health[l.id].data.counts).length === 0}
+                <p class="ok-text">{tx.health.ok}</p>
+              {:else}
+                {#if health[l.id].data.scannedAt}<p class="muted small">{tx.health.basedOn.replace('{date}', date(health[l.id].data.scannedAt))}</p>{/if}
+                {#each Object.entries(health[l.id].data.counts) as [code, n]}
+                  {@const rows = health[l.id].data.problems.filter((p) => p.code === code)}
+                  <details class="health-group">
+                    <summary><span class="tag bad">{n}</span> {tx.health.codes[code] ?? code}</summary>
+                    <ul>
+                      {#each rows as p}
+                        <li>
+                          {#if p.itemId}<button class="link" onclick={() => openItem(p.itemId)}>{p.title}</button>{/if}
+                          <code>{p.path}</code>
+                          {#if p.detail}<span class="muted small">{p.detail}</span>{/if}
+                        </li>
+                      {/each}
+                      {#if n > rows.length}<li class="muted small">{tx.health.more.replace('{n}', n - rows.length)}</li>{/if}
+                    </ul>
+                  </details>
+                {/each}
+              {/if}
+            </article>
+            {/if}
           {/each}
         </div>
-        {#if health}
-          <article class="panel health-panel">
-            <h3 class="panel-title"><Icon name="health" size={18} />{tx.health.title.replace('{name}', health.library.name)}<button class="more" onclick={() => (health = null)} aria-label={tx.health.close}><Icon name="close" size={16} /></button></h3>
-            {#if Object.keys(health.data.counts).length === 0}
-              <p class="ok-text">{tx.health.ok}</p>
-            {:else}
-              {#if health.data.scannedAt}<p class="muted small">{tx.health.basedOn.replace('{date}', date(health.data.scannedAt))}</p>{/if}
-              {#each Object.entries(health.data.counts) as [code, n]}
-                {@const rows = health.data.problems.filter((p) => p.code === code)}
-                <details class="health-group">
-                  <summary><span class="tag bad">{n}</span> {tx.health.codes[code] ?? code}</summary>
-                  <ul>
-                    {#each rows as p}
-                      <li>
-                        {#if p.itemId}<button class="link" onclick={() => openItem(p.itemId)}>{p.title}</button>{/if}
-                        <code>{p.path}</code>
-                        {#if p.detail}<span class="muted small">{p.detail}</span>{/if}
-                      </li>
-                    {/each}
-                    {#if n > rows.length}<li class="muted small">{tx.health.more.replace('{n}', n - rows.length)}</li>{/if}
-                  </ul>
-                </details>
-              {/each}
-            {/if}
-          </article>
-        {/if}
       {:else if page === 'users'}
         <section class="cards">
           {#each users as u}
@@ -674,6 +696,33 @@
                 <strong>{deviceName(s.userAgent)}</strong>
                 <span>{s.displayName} <span class="muted">@{s.username}</span></span>
                 <span class="muted small">{s.ip ?? '—'} · {date(s.lastSeenAt)}</span>
+                {#if s.device?.report || s.device?.declared}
+                  <details class="device-caps">
+                    <summary class="small">{tx.admin.deviceCaps.title}{s.device.report?.model ? ' · ' + s.device.report.model : ''}</summary>
+                    {#if s.device.declared}
+                      <p class="small"><span class="muted">{tx.admin.deviceCaps.video}</span> {s.device.declared.videoCodecs.join(', ') || '—'}
+                        {#if s.device.declared.maxWidth} · {s.device.declared.maxWidth >= 3840 ? '4K' : s.device.declared.maxWidth + ' px'}{/if}
+                        {#if s.device.declared.hdr} · HDR{/if}{#if s.device.declared.dolbyVision} · Dolby Vision{/if}</p>
+                      <p class="small"><span class="muted">{tx.admin.deviceCaps.audio}</span> {s.device.declared.audioCodecs.join(', ') || '—'}</p>
+                    {/if}
+                    {#if s.device.report}
+                      {#if s.device.report.tests.length}
+                        <ul class="device-tests">
+                          {#each s.device.report.tests as test}
+                            <li class:bad={!test.ok}><Icon name={test.ok ? 'check' : 'close'} size={14} /> {test.test}{test.detail ? ' – ' + test.detail : ''}</li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      <p class="small muted">
+                        {#if s.device.report.maxQuality}{tx.admin.deviceCaps.quality.replace('{q}', s.device.report.maxQuality)} · {/if}
+                        {#if s.device.report.maxStreams}{tx.admin.deviceCaps.streams.replace('{n}', s.device.report.maxStreams)} · {/if}
+                        {tx.admin.deviceCaps.tested.replace('{at}', date(s.device.report.at))}
+                      </p>
+                    {:else}
+                      <p class="small muted">{tx.admin.deviceCaps.untested}</p>
+                    {/if}
+                  </details>
+                {/if}
               </div>
               {#if s.current}<span class="tag accent">{tx.admin.thisDevice}</span>{/if}
               <button class="adm-btn ghost" onclick={() => revoke(s)}>{tx.admin.revoke}</button>
@@ -684,10 +733,18 @@
         <MediaHub {tx} {libraries} bind:section={mediaSection} bind:selection={mediaSelection} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
       {:else if page === 'live'}
         <LiveTvAdmin {tx} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
+      {:else if page === 'requests'}
+        <MediaRequests {tx} admin onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
       {:else if page === 'status'}
         <ServerStatus {tx} onerror={(m) => (error = m)} />
       {:else if page === 'tasks'}
         <ScheduledTasks {tx} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
+      {:else if page === 'backup'}
+        <Backup {tx} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
+      {:else if page === 'display'}
+        <DisplayBoards {tx} {libraries} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
+      {:else if page === 'webhooks'}
+        <Webhooks {tx} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
       {:else if page === 'extensions'}
         <Extensions {tx} {libraries} onnotice={(m) => (notice = m)} onerror={(m) => (error = m)} />
       {:else if page === 'activity'}
@@ -754,6 +811,15 @@
             <div class="row"><button class="adm-btn primary" onclick={saveMetadataLocale}>{tx.admin.save}</button></div>
           </article>
           <article class="panel">
+            <h3 class="panel-title"><Icon name="key" size={18} />{tx.vault.title}</h3>
+            <p class="muted small">{tx.vault.adminHelp}</p>
+            <form class="field-row" onsubmit={(e) => { e.preventDefault(); saveVaultPin(vaultPin) }}>
+              <input type="password" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" placeholder={tx.vault.pinPlaceholder} bind:value={vaultPin} autocomplete="new-password" required />
+              <button class="adm-btn primary">{tx.admin.save}</button>
+              <button type="button" class="adm-btn" onclick={() => saveVaultPin('')}>{tx.vault.removePin}</button>
+            </form>
+          </article>
+          <article class="panel">
             <h3 class="panel-title"><Icon name="devices" size={18} />{tx.admin.network}</h3>
             <dl class="kv">
               <dt>{tx.accessPort}</dt><dd><code>{overview.port}</code></dd>
@@ -767,6 +833,7 @@
         <div class="account-page">
           <Profiles {tx} onerror={(m) => { error = m; notice = '' }} onsaved={() => { error = ''; notice = tx.admin.saved }} />
           <PlaybackPreferences {tx} onerror={(m) => { error = m; notice = '' }} onsaved={() => { error = ''; notice = tx.admin.saved }} />
+          <MediaRequests {tx} onnotice={(m) => { error = ''; notice = m }} onerror={(m) => { error = m; notice = '' }} />
           <article class="panel narrow-panel">
             <h3 class="panel-title"><Icon name="key" size={18} />{tx.admin.changePassword}</h3>
             <form class="stack" onsubmit={changeOwn}>

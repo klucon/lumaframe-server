@@ -63,6 +63,23 @@ class LiveStreamManagerTest {
     }
 
     @Test
+    fun multiViewWindowsKeepTheirStreams() {
+        manager.start()
+        val url = "http://iptv.example.net/live/u/p/%d.m3u8"
+        val tiles = (0..3).map { manager.open(viewOwner("viewer", it), "m3u:$it", "m3u", url.format(it), null) }
+        assertTrue(tiles.all { it.alive }, "every window has its own stream")
+        assertEquals(4, manager.active().size)
+        tiles.forEach { assertSame(it, manager.get(it.id, "viewer"), "the viewer's session sees all their windows") }
+        assertNull(manager.get(tiles[1].id, "cizí"))
+        // Another channel in window 2 replaces only that window's stream.
+        manager.open(viewOwner("viewer", 2), "m3u:9", "m3u", url.format(9), null)
+        assertFalse(tiles[2].alive)
+        assertTrue(tiles[0].alive && tiles[1].alive && tiles[3].alive)
+        manager.close(tiles[3].id, "viewer")
+        assertFalse(tiles[3].alive, "closing by the viewer ends the window's stream")
+    }
+
+    @Test
     fun commandHasNoUrlOtherThanInput() {
         val args = LiveCommands.hls("ffmpeg", "http://u:p@x/1.ts", root)
         assertEquals(1, args.count { "u:p" in it })

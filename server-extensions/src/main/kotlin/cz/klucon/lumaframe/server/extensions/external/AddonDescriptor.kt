@@ -167,6 +167,8 @@ class AddonDescriptor internal constructor(
             val publicStreams = root["publicStreams"] == JsonPrimitive(true)
             require(!publicStreams || (api != 1 && ExtensionPoint.LIVE_TV in points))
             val liveGuide = root["liveGuide"] == JsonPrimitive(true)
+            val radio = root["liveKind"] == JsonPrimitive("radio")
+            require(!radio || ExtensionPoint.LIVE_TV in points)
             require(!liveGuide || (api != 1 && ExtensionPoint.LIVE_TV in points))
             val manifest =
                 manifest(
@@ -174,7 +176,7 @@ class AddonDescriptor internal constructor(
                     settings.map { it.first },
                     points,
                     api == DOWNLOADS_API,
-                ).copy(publicStreams = publicStreams, pages = pages, items = items(root, points))
+                ).copy(publicStreams = publicStreams, radio = radio, pages = pages, items = items(root, points))
             val sandbox = AddonSandbox.read(root, ExtensionPoint.DOWNLOADS in points)
             require(settings.none { it.first.type == SettingType.FOLDER })
             val url = URI(root.required("url"))

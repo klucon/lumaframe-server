@@ -73,6 +73,10 @@ data class RecordingRule(
     val title: String,
     val keep: Int?,
     val userName: String? = null,
+    /** Days after finishing; null = the administrator's default, 0 = never. */
+    val maxAgeDays: Int? = null,
+    /** Days after the owner watched it; null = the administrator's default, 0 = never. */
+    val watchedAgeDays: Int? = null,
 )
 
 /** Recordings and series recording rules. */
@@ -189,6 +193,8 @@ class RecordingStore(
                                     rs.getString(4),
                                     rs.getInt(5).takeUnless { rs.wasNull() },
                                     rs.getString(6),
+                                    rs.getInt(7).takeUnless { rs.wasNull() },
+                                    rs.getInt(8).takeUnless { rs.wasNull() },
                                 ),
                             )
                         }
@@ -197,19 +203,24 @@ class RecordingStore(
             }
         }
 
-    /** Creates a rule, or changes the number of kept recordings of an existing one. */
+    /** Creates a rule, or changes what an existing one keeps (count and age limits). */
     fun saveRule(
         userId: Long,
         stationId: Long,
         title: String,
         keep: Int?,
+        maxAgeDays: Int? = null,
+        watchedAgeDays: Int? = null,
     ) = update(
-        "INSERT INTO live_recording_rule (user_id, station_id, title, keep) VALUES (?, ?, ?, ?::integer) " +
-            "ON CONFLICT (station_id, title) DO UPDATE SET keep = EXCLUDED.keep",
+        "INSERT INTO live_recording_rule (user_id, station_id, title, keep, max_age_days, watched_age_days) " +
+            "VALUES (?, ?, ?, ?::integer, ?::integer, ?::integer) ON CONFLICT (station_id, title) DO UPDATE SET keep = EXCLUDED.keep, " +
+            "max_age_days = EXCLUDED.max_age_days, watched_age_days = EXCLUDED.watched_age_days",
         userId,
         stationId,
         title.take(MAX_TEXT),
         keep,
+        maxAgeDays,
+        watchedAgeDays,
     )
 
     /** Removes a rule and its pending recordings (in one transaction); finished and running ones stay. */
@@ -227,7 +238,7 @@ class RecordingStore(
         }
     }
 
-    private fun query(
+    internal fun query(
         condition: String,
         vararg values: Any?,
     ): List<Recording> =
@@ -251,7 +262,8 @@ class RecordingStore(
                 "r.category, r.start_at, r.stop_at, r.status, r.error, r.path, r.size_bytes, r.created_at, m.item_id, u.display_name " +
                 "FROM live_recording r LEFT JOIN media_file m ON m.path = r.path LEFT JOIN user_account u ON u.id = r.user_id"
         const val RULES =
-            "SELECT r.id, r.user_id, r.station_id, r.title, r.keep, u.display_name FROM live_recording_rule r " +
+            "SELECT r.id, r.user_id, r.station_id, r.title, r.keep, u.display_name, r.max_age_days, r.watched_age_days " +
+                "FROM live_recording_rule r " +
                 "JOIN user_account u ON u.id = r.user_id ORDER BY lower(r.title), r.id"
     }
 }

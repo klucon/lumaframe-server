@@ -25,10 +25,13 @@ enum class LibraryType(
 
     /** Live TV: channels from live TV add-ons; the library has no folders and is never scanned. */
     LIVE_TV("livetv"),
+
+    /** Internet radio (big test 28. 12.): stations from radio add-ons; no folders, never scanned, created with the first radio add-on. */
+    RADIO("radio"),
     ;
 
     /** Content from add-ons, not from folders on disk. */
-    val addonBacked: Boolean get() = this == VOD || this == LIVE_TV
+    val addonBacked: Boolean get() = this == VOD || this == LIVE_TV || this == RADIO
 
     /** The scanner can read this type; other types will follow later (comics, podcasts). */
     val supported: Boolean get() = this in SUPPORTED
@@ -49,6 +52,8 @@ data class Library(
     val metadataLanguage: String? = null,
     /** The "inbox" folder; it is also in [folders] so that the scanner and folder watching treat it like the others. */
     val inbox: String? = null,
+    /** Vault: hidden until the session unlocks it with the vault PIN. */
+    val vault: Boolean = false,
 ) {
     /** The library's own folders without the inbox (the administration edits them separately). */
     val libraryFolders: List<String> get() = folders.filter { it != inbox }

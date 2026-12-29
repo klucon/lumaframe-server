@@ -89,11 +89,21 @@ class LiveStations(
     /**
      * Channels for viewers: not hidden, with at least one usable source (enabled category, not disabled, available).
      * With custom categories enabled only filed ones; otherwise custom categories are not shown to viewers.
+     * The custom categories belong to live TV: stations of [ungrouped] add-ons (radio) ignore them and keep their own categories.
      */
-    fun visible(addons: Collection<String>): List<StationView> {
-        val stations = views(live.store.channels(addons, all = false)).filter { !it.station.hidden }
-        return if (groups.active) stations.filter { it.groups.isNotEmpty() } else stations.map { it.copy(groups = emptyList()) }
-    }
+    fun visible(
+        addons: Collection<String>,
+        ungrouped: Collection<String> = emptySet(),
+    ): List<StationView> =
+        views(live.store.channels(addons, all = false))
+            .filter { !it.station.hidden }
+            .mapNotNull { view ->
+                when {
+                    !groups.active || view.station.originAddon in ungrouped -> view.copy(groups = emptyList())
+                    view.groups.isNotEmpty() -> view
+                    else -> null
+                }
+            }
 
     /**
      * Channels with all sources including hidden ones (admin). What enabled provider sources no longer have is not shown;
@@ -110,7 +120,8 @@ class LiveStations(
     fun visibleStation(
         id: Long,
         addons: Collection<String>,
-    ): StationView? = visible(addons).firstOrNull { it.id == id }
+        ungrouped: Collection<String> = emptySet(),
+    ): StationView? = visible(addons, ungrouped).firstOrNull { it.id == id }
 
     /**
      * Merge proposals: channels of different add-ons with the same key that the administrator has not rejected and whose guides

@@ -82,7 +82,11 @@ internal fun overview(
         true,
         stations.map { it.id },
         store.all().filter { it.visibleTo(session) }.map { it.toResponse(it.id in blocked) },
-        store.rules().filter { it.visibleTo(session) }.map { RecordingRuleResponse(it.id, it.stationId, it.title, it.keep, it.userName) },
+        store
+            .rules()
+            .filter {
+                it.visibleTo(session)
+            }.map { RecordingRuleResponse(it.id, it.stationId, it.title, it.keep, it.userName, it.maxAgeDays, it.watchedAgeDays) },
     )
 }
 

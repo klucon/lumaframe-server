@@ -4,7 +4,7 @@
   import { api } from './api.js'
   import Icon from './Icon.svelte'
   import { clock } from './i18n.js'
-  import { audio, attachAudio, audioEvents, toggleAudio, skip, chapterStep, seek, setRate, setSleep, stopAudio, toggleShuffle, cycleRepeat } from './audio.svelte.js'
+  import { audio, attachAudio, audioEvents, toggleAudio, skip, chapterStep, seek, setRate, setSleep, stopAudio, toggleShuffle, cycleRepeat, radioQuality, setRadioQuality, setRadioSource } from './audio.svelte.js'
 
   let { tx } = $props()
   let element = $state(null)
@@ -12,8 +12,13 @@
   const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
   const chapter = $derived(audio.chapters[audio.index])
   const music = $derived(audio.mode === 'music')
-  const cover = $derived(music ? audio.current?.image : audio.item?.image)
-  const link = $derived(music ? (audio.current?.albumId ? `#/item/${audio.current.albumId}` : null) : `#/item/${audio.item?.id}`)
+  // Internet radio (big test 28. 12.): the station logo, no seeking, previous / next station.
+  const radio = $derived(audio.mode === 'radio')
+  const cover = $derived(music || radio ? audio.current?.image : audio.item?.image)
+  const coverSrc = $derived(radio ? cover : `${cover}?width=160`)
+  const link = $derived(
+    radio ? `#/library/${audio.item?.libraryId}` : music ? (audio.current?.albumId ? `#/item/${audio.current.albumId}` : null) : `#/item/${audio.item?.id}`,
+  )
   const endLabel = $derived(music ? tx.audio.sleepTrack : tx.audio.sleepChapter)
   let now = $state(Date.now())
   $effect(() => {
@@ -21,6 +26,34 @@
     const t = setInterval(() => (now = Date.now()), 1000)
     return () => clearInterval(t)
   })
+  // Radio: the song from the stream, the stream format (FLAC · 44,1 kHz, MP3 · 128 kb/s), quality, the last songs.
+  const song = $derived(radio ? audio.radio.now?.title : null)
+  const format = (codec, bitrate, sampleRate) =>
+    [codec?.toUpperCase(), codec === 'flac' && sampleRate ? `${(sampleRate / 1000).toLocaleString()} kHz` : bitrate ? `${bitrate} kb/s` : null]
+      .filter(Boolean)
+      .join(' · ')
+  const streamFormat = $derived(
+    radio ? format(audio.radio.now?.codec ?? audio.radio.codec, audio.radio.now?.bitrate ?? audio.radio.bitrate, audio.radio.now?.sampleRate) : '',
+  )
+  const sources = $derived(radio ? (chapter?.sources ?? []) : [])
+  let historyOpen = $state(false)
+  let coverFailed = $state(false)
+  $effect(() => {
+    cover
+    coverFailed = false
+  })
+  const initials = (name) => (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+  const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  function copySong(title) {
+    navigator.clipboard?.writeText(title).catch(() => {})
+  }
+  function qualityChange(e) {
+    const v = e.currentTarget.value
+    if (v === 'best' || v === 'saver') {
+      setRadioQuality(v)
+      setRadioSource(null)
+    } else setRadioSource(Number(v))
+  }
   const sleepLabel = $derived(audio.sleepChapter ? endLabel : audio.sleepUntil ? clock(Math.max(0, audio.sleepUntil - now)) : '')
   // Dimming the screen: black over the whole screen, only audio plays; a tap or a key brings it back.
   let dark = $state(false)
@@ -77,10 +110,13 @@
   <div class="audio-spacer"></div>
   <section class="audio-bar" aria-label={tx.audio.player}>
     <a class="ab-cover" href={link}>
-      {#if cover}<img src="{cover}?width=160" alt="" />{:else}<Icon name={music ? 'music' : 'mic'} size={26} />{/if}
+      {#if cover && !coverFailed}<img src={coverSrc} alt="" onerror={() => (coverFailed = true)} />{:else if radio}<span class="ab-initials">{initials(chapter?.title)}</span>{:else}<Icon name={music || radio ? 'music' : 'mic'} size={26} />{/if}
     </a>
     <div class="ab-info">
-      {#if music}
+      {#if radio}
+        <a class="ab-title" href={link} title={song ?? chapter?.title}>{song ?? chapter?.title}</a>
+        <span class="ab-chapter muted small">{[song ? chapter?.title : tx.radio.live, streamFormat].filter(Boolean).join(' · ')}</span>
+      {:else if music}
         <a class="ab-title" href={link}>{chapter?.title}</a>
         <span class="ab-chapter muted small">{[chapter?.creator, `${audio.index + 1}/${audio.chapters.length}`].filter(Boolean).join(' · ')}</span>
       {:else}
@@ -93,30 +129,45 @@
         {#if music}
           <button class="ab-btn" class:on={audio.shuffle} onclick={toggleShuffle} aria-pressed={audio.shuffle} aria-label={tx.play.shuffle} title={tx.play.shuffle}><Icon name="shuffle" size={18} /></button>
         {/if}
-        <button class="ab-btn" onclick={() => chapterStep(-1)} aria-label={music ? tx.audio.previousTrack : tx.audio.previous} title={music ? tx.audio.previousTrack : tx.audio.previous}>⏮</button>
-        {#if !music}<button class="ab-btn" onclick={() => skip(-30)} aria-label={tx.audio.back30} title={tx.audio.back30}>−30</button>{/if}
+        <button class="ab-btn" onclick={() => chapterStep(-1)} aria-label={radio ? tx.radio.previous : music ? tx.audio.previousTrack : tx.audio.previous} title={radio ? tx.radio.previous : music ? tx.audio.previousTrack : tx.audio.previous}>⏮</button>
+        {#if !music && !radio}<button class="ab-btn" onclick={() => skip(-30)} aria-label={tx.audio.back30} title={tx.audio.back30}>−30</button>{/if}
         <button class="ab-btn ab-play" onclick={toggleAudio} aria-label={audio.playing ? tx.audio.pause : tx.audio.play}>{#if audio.playing}❚❚{:else}<Icon name="play" size={22} />{/if}</button>
-        {#if !music}<button class="ab-btn" onclick={() => skip(30)} aria-label={tx.audio.forward30} title={tx.audio.forward30}>+30</button>{/if}
-        <button class="ab-btn" onclick={() => chapterStep(1)} aria-label={music ? tx.audio.nextTrack : tx.audio.next} title={music ? tx.audio.nextTrack : tx.audio.next}>⏭</button>
+        {#if !music && !radio}<button class="ab-btn" onclick={() => skip(30)} aria-label={tx.audio.forward30} title={tx.audio.forward30}>+30</button>{/if}
+        <button class="ab-btn" onclick={() => chapterStep(1)} aria-label={radio ? tx.radio.next : music ? tx.audio.nextTrack : tx.audio.next} title={radio ? tx.radio.next : music ? tx.audio.nextTrack : tx.audio.next}>⏭</button>
         {#if music}
           <button class="ab-btn" class:on={audio.repeat !== 'off'} onclick={cycleRepeat} aria-label={tx.audio.repeat[audio.repeat]} title={tx.audio.repeat[audio.repeat]}><Icon name="repeat" size={18} />{#if audio.repeat === 'one'}<span class="ab-one">1</span>{/if}</button>
         {/if}
       </div>
-      <div class="ab-seek">
-        <span class="small">{clock(audio.positionMs)}</span>
-        <input type="range" min="0" max={audio.totalMs || 1} step="1000" value={audio.positionMs} oninput={(e) => seek(Number(e.currentTarget.value))} aria-label={tx.audio.position} />
-        <span class="small">-{clock(Math.max(0, audio.totalMs - audio.positionMs))}</span>
-      </div>
+      {#if radio}
+        <div class="ab-seek ab-live small"><span class="ab-live-dot" class:on={audio.playing}></span>{audio.playing ? tx.radio.onAir : tx.radio.paused}</div>
+      {:else}
+        <div class="ab-seek">
+          <span class="small">{clock(audio.positionMs)}</span>
+          <input type="range" min="0" max={audio.totalMs || 1} step="1000" value={audio.positionMs} oninput={(e) => seek(Number(e.currentTarget.value))} aria-label={tx.audio.position} />
+          <span class="small">-{clock(Math.max(0, audio.totalMs - audio.positionMs))}</span>
+        </div>
+      {/if}
     </div>
     <div class="ab-tools">
-      {#if !music}
+      {#if radio}
+        <select class="ab-quality" onchange={qualityChange} aria-label={tx.radio.quality} title={tx.radio.quality}>
+          <option value="">{tx.radio.qualityShort}</option>
+          <option value="best">{radioQuality.value === 'best' ? '✓ ' : ''}{tx.radio.best}</option>
+          <option value="saver">{radioQuality.value === 'saver' ? '✓ ' : ''}{tx.radio.saver}</option>
+          {#if sources.length > 1}
+            {#each sources as s, i}<option value={i}>{audio.radio.source === i ? '▶ ' : ''}{format(s.codec, s.bitrate) || tx.radio.sourceN.replace('{n}', i + 1)}</option>{/each}
+          {/if}
+        </select>
+        <button class="ab-btn ab-lyrics" class:on={historyOpen} onclick={() => (historyOpen = !historyOpen)} aria-pressed={historyOpen} aria-label={tx.radio.history} title={tx.radio.history}><Icon name="list" size={18} /></button>
+      {/if}
+      {#if !music && !radio}
       <select value={audio.rate} onchange={(e) => setRate(Number(e.currentTarget.value))} aria-label={tx.audio.speed} title={tx.audio.speed}>
         {#each RATES as r}<option value={r}>{r.toLocaleString()}×</option>{/each}
       </select>
       {/if}
       <select onchange={sleepChange} aria-label={tx.audio.sleep} title={tx.audio.sleep}>
         <option value="">{sleepLabel ? '☾ ' + sleepLabel : '☾'}</option>
-        <option value="chapter">{endLabel}</option>
+        {#if !radio}<option value="chapter">{endLabel}</option>{/if}
         {#each [15, 30, 60] as m}<option value={m}>{tx.audio.minutes.replace('{n}', m)}</option>{/each}
         {#if sleepLabel}<option value="off">{tx.audio.sleepOff}</option>{/if}
       </select>
@@ -124,8 +175,27 @@
       <button class="ab-btn" onclick={darken} aria-label={tx.audio.darken} title={tx.audio.darken}><Icon name="screenoff" size={20} /></button>
       <button class="ab-btn" onclick={stopAudio} aria-label={tx.audio.close} title={tx.audio.close}><Icon name="close" size={18} /></button>
     </div>
-    {#if audio.error}<p class="error small ab-error">{tx.audio.error}</p>{/if}
+    {#if audio.error}<p class="error small ab-error">{radio ? tx.radio.error : tx.audio.error}</p>{/if}
   </section>
+  {#if radio && historyOpen}
+    <section class="lyrics-panel" aria-label={tx.radio.history}>
+      <header><strong>{tx.radio.history} · {chapter?.title}</strong><button class="ab-btn" onclick={() => (historyOpen = false)} aria-label={tx.audio.close}><Icon name="close" size={16} /></button></header>
+      <div class="lyrics-body">
+        {#if !audio.radio.now?.history?.length}
+          <p class="muted">{tx.radio.historyNone}</p>
+        {:else}
+          {#each audio.radio.now.history as h, i (h.at + i)}
+            <div class="radio-song" class:active={i === 0}>
+              <span class="muted small">{time(h.at)}</span>
+              <span class="radio-song-title">{h.title}</span>
+              <button class="ab-btn" onclick={() => copySong(h.title)} aria-label={tx.radio.copy} title={tx.radio.copy}><Icon name="copy" size={14} /></button>
+            </div>
+          {/each}
+        {/if}
+      </div>
+      {#if !audio.radio.direct}<p class="muted small lyrics-source">{tx.radio.noSongs}</p>{/if}
+    </section>
+  {/if}
   {#if music && lyricsOpen}
     <section class="lyrics-panel" aria-label={tx.audio.lyrics}>
       <header><strong>{chapter?.title}</strong><button class="ab-btn" onclick={() => (lyricsOpen = false)} aria-label={tx.audio.close}><Icon name="close" size={16} /></button></header>

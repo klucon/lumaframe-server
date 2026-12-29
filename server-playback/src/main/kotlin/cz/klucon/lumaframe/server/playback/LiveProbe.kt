@@ -19,7 +19,8 @@ data class ProbeResult(
 /**
  * Live TV source check: FFmpeg reads the stream for [SECONDS] seconds without transcoding and reports progress (`-progress`).
  * The provider first sends a burst from its buffer (tens of seconds) and then data in chunks (~10 s every
- * ~10 s). A smooth source therefore adds at least half of the elapsed time from [BASE_MS] to the end; a stalled one adds nothing.
+ * ~10 s), HLS in whole segments (~6 s). A smooth source therefore adds at least half of the elapsed time from [BASE_MS] to the end
+ * (minus one late segment); a stalled one adds nothing.
  */
 object LiveProbe {
     const val SECONDS = 25L
@@ -27,6 +28,7 @@ object LiveProbe {
     private const val MIN_WINDOW_MS = 15_000L
     private const val US_PER_MS = 1_000L
     private const val MIN_RATE = 2 // at least 1/2 of real time
+    private const val SEGMENT_SLACK_MS = 6_000L
     private const val POLL_MS = 250L
     private const val MS = 1_000L
     private const val STOP_SECONDS = 2L
@@ -124,6 +126,7 @@ object LiveProbe {
         // Samples arrive even without new data (progress is reported regularly) – the window is measured to the end of the check.
         val window = maxOf(last.first, durationMs - 1) - base.first
         val advanced = (last.second - base.second) / US_PER_MS
-        return if (window >= MIN_WINDOW_MS && advanced * MIN_RATE >= window) "ok" else "stall"
+        // HLS adds whole segments (~6 s), so one segment arriving late must not turn a smooth source into a stalled one.
+        return if (window >= MIN_WINDOW_MS && advanced * MIN_RATE + SEGMENT_SLACK_MS >= window) "ok" else "stall"
     }
 }

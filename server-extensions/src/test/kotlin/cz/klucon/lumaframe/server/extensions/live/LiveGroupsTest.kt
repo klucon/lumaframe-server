@@ -48,6 +48,21 @@ class LiveGroupsTest {
     private fun LiveStations.seen() = visible(addon).associate { s -> s.station.title to s.groups.map { it.name } }
 
     @Test
+    fun radioIgnoresLiveTvCategories() =
+        TestDatabase.fresh().use { db ->
+            val live = stations(db, "Alfa", "Beta")
+            val czech = assertNotNull(live.groups.create("Česko"))
+            live.groups.assign(czech.id, listOf(live.id("Alfa")), true)
+            live.groups.active = true
+            assertEquals(listOf("Alfa"), live.visible(addon).map { it.station.title })
+            // Radio add-on stations (big test 28. 12.): all shown, without the custom categories of live TV.
+            assertEquals(listOf("Alfa", "Beta"), live.visible(addon, ungrouped = addon).map { it.station.title }.sorted())
+            assertTrue(live.visible(addon, ungrouped = addon).all { it.groups.isEmpty() })
+            assertNotNull(live.visibleStation(live.id("Beta"), addon, ungrouped = addon))
+            assertNull(live.visibleStation(live.id("Beta"), addon))
+        }
+
+    @Test
     fun appsShowAssignedOnlyAfterEnabling() =
         TestDatabase.fresh().use { db ->
             val live = stations(db, "Alfa", "Beta", "Gama")

@@ -25,6 +25,8 @@ data class LiveReminderResponse(
     val start: String,
     val stop: String,
     val title: String,
+    /** My TV evening: switch to the channel at the start by itself; older clients leave it out (= only remind). */
+    val autoSwitch: Boolean = false,
 )
 
 /** Programme reminders of the signed-in user and profile: the web and TV notify before the start. */
@@ -41,7 +43,7 @@ internal fun Route.liveReminderRoutes(
             live.reminders
                 .list(session.user.id, session.profileId)
                 .filter { it.stationId in visible }
-                .map { LiveReminderResponse(it.stationId, it.start.toString(), it.stop.toString(), it.title) },
+                .map { LiveReminderResponse(it.stationId, it.start.toString(), it.stop.toString(), it.title, it.autoSwitch) },
         )
     }
     put("/api/v1/live/reminders") {
@@ -72,7 +74,7 @@ private fun reminder(body: LiveReminderResponse): LiveReminder? {
     val stop = runCatching { Instant.parse(body.stop) }.getOrNull()
     val title = body.title.trim().take(MAX_TITLE)
     if (start == null || stop == null || title.isEmpty()) return null
-    return LiveReminder(body.channelId, start, stop, title).takeIf {
+    return LiveReminder(body.channelId, start, stop, title, body.autoSwitch).takeIf {
         stop.isAfter(start) && stop.isAfter(Instant.now()) && Duration.between(start, stop) <= MAX_LENGTH
     }
 }

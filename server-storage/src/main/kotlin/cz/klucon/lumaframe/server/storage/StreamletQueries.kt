@@ -96,6 +96,37 @@ class StreamletQueries(
         }
     }
 
+    /**
+     * Items by exact title (or original title) and year, if known – at most [limit] ids. Used where an ambiguous title
+     * must not match (live TV programme ↔ library, #440/#443): the caller asks for two and accepts only a single hit.
+     */
+    fun idsByTitle(
+        libraryIds: Collection<Long>,
+        kinds: Collection<String>,
+        title: String,
+        year: Int?,
+        limit: Int,
+    ): List<Long> {
+        if (libraryIds.isEmpty() || title.isBlank()) return emptyList()
+        return dataSource.connection.use { c ->
+            c
+                .prepareStatement(
+                    "SELECT i.id FROM item i WHERE i.kind = ANY (?) AND i.library_id = ANY (?) " +
+                        "AND (lower(i.title) = lower(?) OR lower(i.original_title) = lower(?)) " +
+                        "AND (CAST(? AS int) IS NULL OR i.year = ?) ORDER BY i.id LIMIT ?",
+                ).use { st ->
+                    st.setArray(1, c.createArrayOf("text", kinds.toTypedArray()))
+                    st.setArray(2, c.createArrayOf("bigint", libraryIds.toTypedArray()))
+                    st.setString(3, title.trim())
+                    st.setString(4, title.trim())
+                    st.setObject(5, year)
+                    st.setObject(6, year)
+                    st.setInt(7, limit)
+                    st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+                }
+        }
+    }
+
     /** A season ([episode] = null) or a series episode by numbers. */
     fun child(
         seriesId: Long,

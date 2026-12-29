@@ -28,7 +28,7 @@ class EmbeddedCovers(
     fun resolve(stored: String): Path? = if (stored.startsWith(PREFIX)) extract(Path.of(stored.removePrefix(PREFIX))) else Path.of(stored)
 
     private fun extract(source: Path): Path? {
-        if ((ffmpeg == null && !isEpub(source)) || !Files.isRegularFile(source)) return null
+        if ((ffmpeg == null && !isArchive(source)) || !Files.isRegularFile(source)) return null
         val key = sha256("$source|${Files.getLastModifiedTime(source).toMillis()}")
         val out = dir.resolve("$key.jpg")
         val none = dir.resolve("$key.none")
@@ -55,7 +55,7 @@ class EmbeddedCovers(
         if (Files.exists(out)) return out
         Files.createDirectories(dir)
         val tmp = dir.resolve("$key.${Thread.currentThread().threadId()}.tmp.jpg")
-        val ok = (if (isEpub(source)) epub(source, tmp) else run(source, tmp)) && Files.exists(tmp) && Files.size(tmp) > 0
+        val ok = (if (isArchive(source)) archive(source, tmp) else run(source, tmp)) && Files.exists(tmp) && Files.size(tmp) > 0
         if (ok) {
             Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } else {
@@ -65,13 +65,18 @@ class EmbeddedCovers(
         return out.takeIf { ok }
     }
 
-    /** Cover of an EPUB e-book directly from the archive – without ffmpeg. */
-    private fun epub(
+    /** Cover of an EPUB e-book or the first page of a CBZ comic directly from the archive – without ffmpeg. */
+    private fun archive(
         source: Path,
         target: Path,
-    ): Boolean = Opf.coverBytes(source)?.let { Files.write(target, it) } != null
+    ): Boolean {
+        val bytes = if (isEpub(source)) Opf.coverBytes(source) else BookReader.cbzPage(source, 0)?.bytes
+        return bytes?.let { Files.write(target, it) } != null
+    }
 
     private fun isEpub(source: Path) = MediaNames.extension(source.fileName.toString()) == "epub"
+
+    private fun isArchive(source: Path) = MediaNames.extension(source.fileName.toString()) in setOf("epub", "cbz")
 
     private fun run(
         source: Path,

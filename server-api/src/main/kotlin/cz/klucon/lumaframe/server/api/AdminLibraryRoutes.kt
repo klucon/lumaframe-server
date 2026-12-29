@@ -122,7 +122,8 @@ internal fun Route.libraryPatch(
                 val updated = admin.libraries.update(id, body.name, body.type, body.folders)
                 val language = body.metadataLanguage?.let { admin.libraries.setMetadataLanguage(id, it) }
                 val inbox = body.inbox?.let { admin.libraries.setInbox(id, it) }
-                Optional.ofNullable(inbox ?: language ?: updated)
+                val vault = body.vault?.let { admin.libraries.setVault(id, it) }
+                Optional.ofNullable(vault ?: inbox ?: language ?: updated)
             } ?: return@patch
         if (lib.isPresent) rescanIfChanged(scans, id, body)
         if (lib.isPresent) call.respond(lib.get().toResponse()) else call.notFound("The library does not exist", "library")

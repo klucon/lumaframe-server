@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later · Copyright (C) 2026 Ondřej Klučka -->
-<!-- A notification of a reminded programme: 5 minutes before the start – in the Lumaframe window and as a browser notification. -->
+<!-- A notification of a reminded programme: 5 minutes before the start – in the Lumaframe window and as a browser notification.
+     My evening: while live TV is open, the start switches to the channel by itself; closing the notification stays. -->
 <script>
   import { api } from './api.js'
   import Icon from './Icon.svelte'
@@ -38,6 +39,11 @@
   function check() {
     const now = Date.now()
     const done = seen()
+    for (const s of shown) {
+      if (!s.r.autoSwitch || Date.parse(s.r.start) > now) continue
+      close(s.key)
+      if (location.hash.startsWith('#/live/') && location.hash !== '#/live/' + s.r.channelId) location.hash = '#/live/' + s.r.channelId
+    }
     for (const r of reminders) {
       const key = reminderKey(r.channelId, r.start)
       const start = Date.parse(r.start)
@@ -61,7 +67,7 @@
   const close = (key) => (shown = shown.filter((s) => s.key !== key))
   load()
   $effect(() => {
-    const t = setInterval(check, 20000)
+    const t = setInterval(check, 5000)
     const reload = setInterval(load, 10 * 60000)
     const changed = () => load()
     window.addEventListener('lf-reminders', changed)
@@ -79,7 +85,7 @@
       <div class="reminder-toast panel">
         <Icon name="bell" size={20} />
         <div>
-          <small class="muted">{tx.live.reminderTitle} · {s.channel?.name ?? ''} · {when(s.r)}</small>
+          <small class="muted">{s.r.autoSwitch ? tx.live.eveningTitle : tx.live.reminderTitle} · {s.channel?.name ?? ''} · {when(s.r)}</small>
           <strong>{s.r.title}</strong>
         </div>
         <a class="button primary" href="#/live/{s.r.channelId}" onclick={() => close(s.key)}>{tx.live.watchLive}</a>

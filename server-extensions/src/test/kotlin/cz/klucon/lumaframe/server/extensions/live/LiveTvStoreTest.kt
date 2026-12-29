@@ -4,6 +4,7 @@
  */
 package cz.klucon.lumaframe.server.extensions.live
 
+import cz.klucon.lumaframe.server.storage.LiveAudio
 import cz.klucon.lumaframe.server.storage.LiveChannelChange
 import cz.klucon.lumaframe.server.storage.LiveChannelSource
 import cz.klucon.lumaframe.server.storage.LiveRenumbering
@@ -61,6 +62,23 @@ class LiveTvStoreTest {
         }
 
     /** Enabling and disabling several categories at once; another add-on and other categories do not change. */
+    @Test
+    fun radioAudioIsStored() =
+        TestDatabase.fresh().use { db ->
+            val store = LiveTvStore(db.dataSource)
+            store.upsertCategories("radio", listOf("cz" to "Česko"))
+            store.updateCategory("radio", "cz", enabled = true, customName = null)
+            store.upsertChannels(
+                "radio",
+                listOf(
+                    LiveChannelSource("a", "Jazz", null, "cz", null, null, audio = LiveAudio("flac", 1411)),
+                    LiveChannelSource("b", "Pop", null, "cz", null, null),
+                ),
+            )
+            val audio = store.channels(listOf("radio"), all = true).associate { it.name to it.audio }
+            assertEquals(mapOf("Jazz" to LiveAudio("flac", 1411), "Pop" to null), audio)
+        }
+
     @Test
     fun bulkCategoryEnable() =
         TestDatabase.fresh().use { db ->

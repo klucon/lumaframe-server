@@ -26,12 +26,16 @@ import java.util.concurrent.atomic.AtomicLong
 /** A command for the player on another device. */
 @Serializable
 data class RemoteCommandRequest(
-    /** play | pause | resume | seek | stop | next */
+    /** play | pause | resume | seek | stop | next | key | text */
     val type: String,
     /** Only for play: a title or episode. */
     val itemId: Long? = null,
     /** For play the start (null = the profile's stored position on the target device), for seek the target position. */
     val positionMs: Long? = null,
+    /** Only for key: up | down | left | right | ok | back | home | playpause. */
+    val key: String? = null,
+    /** Only for text: typed on the phone; the TV searches for it. */
+    val text: String? = null,
 )
 
 /** A command delivered to the receiver (the TV app). */
@@ -43,6 +47,10 @@ data class RemoteCommandResponse(
     val positionMs: Long?,
     /** Who sent the command (profile or account), for a short message on the TV. */
     val from: String?,
+    /** A remote key; null for other commands. */
+    val key: String? = null,
+    /** Typed text; null for other commands. */
+    val text: String? = null,
 )
 
 /** The player state the receiver reports back to the controller. */
@@ -113,7 +121,8 @@ class RemoteHub(
     ): List<RemoteCommandResponse> {
         receiver.waiting.incrementAndGet()
         try {
-            val first = withTimeoutOrNull(waitMs) { receiver.commands.receive() } ?: return emptyList()
+            // the receiver may sign off (queue closed) while still waiting – that is an empty answer, not an error
+            val first = withTimeoutOrNull(waitMs) { receiver.commands.receiveCatching().getOrNull() } ?: return emptyList()
             val all = mutableListOf(first)
             while (true) all += receiver.commands.tryReceive().getOrNull() ?: break
             val now = clock()
@@ -158,7 +167,8 @@ class RemoteHub(
         request: RemoteCommandRequest,
         from: String?,
     ): RemoteCommandResponse {
-        val command = RemoteCommandResponse(ids.incrementAndGet(), request.type, request.itemId, request.positionMs, from)
+        val command =
+            RemoteCommandResponse(ids.incrementAndGet(), request.type, request.itemId, request.positionMs, from, request.key, request.text)
         receiver.commands.trySend(clock() to command)
         return command
     }
@@ -170,7 +180,9 @@ class RemoteHub(
     }
 }
 
-private val COMMAND_TYPES = setOf("play", "pause", "resume", "seek", "stop", "next")
+private val COMMAND_TYPES = setOf("play", "pause", "resume", "seek", "stop", "next", "key", "text")
+private val REMOTE_KEYS = setOf("up", "down", "left", "right", "ok", "back", "home", "playpause", "menu", "volup", "voldown", "mute")
+private const val REMOTE_TEXT_MAX = 200
 private const val DEFAULT_WAIT_S = 25L
 private const val MAX_WAIT_S = 50L
 private const val ID_LENGTH = 16
@@ -239,6 +251,8 @@ private fun RemoteCommandRequest.problem(): String? =
         type !in COMMAND_TYPES -> "Unknown command"
         type == "play" && itemId == null -> "The title is missing"
         type == "seek" && positionMs == null -> "The position is missing"
+        type == "key" && key !in REMOTE_KEYS -> "Unknown key"
+        type == "text" && (text.isNullOrBlank() || text.length > REMOTE_TEXT_MAX) -> "The text is missing or too long"
         (positionMs ?: 0) < 0 -> "Negative position"
         else -> null
     }

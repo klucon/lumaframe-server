@@ -64,6 +64,19 @@
     loadRows()
   }
 
+  // Identify from the title menu ⋯ (big test 27. 12.): the library, the title in the search and its identification window.
+  let focusItem = null
+  {
+    const focus = JSON.parse(sessionStorage.getItem('lumaframe.mediaFocus') ?? 'null')
+    sessionStorage.removeItem('lumaframe.mediaFocus')
+    if (focus) {
+      focusItem = focus.item
+      search = focus.q ?? ''
+      selection = { library: focus.library, filter: 'all' }
+      if (view !== 'identify') queueMicrotask(() => ongo('identify'))
+    }
+  }
+
   async function loadRows(append = false) {
     if (!library) return
     loading = true
@@ -72,6 +85,11 @@
       rows = append ? [...rows, ...page.items] : page.items
       counts = page.counts
       more = page.items.length === PAGE
+      const focused = focusItem && rows.find((r) => r.item.id === focusItem)
+      if (focused) {
+        focusItem = null
+        identify(focused)
+      }
     } catch (e) {
       onerror(message(e))
     } finally {

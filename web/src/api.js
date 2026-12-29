@@ -58,6 +58,16 @@ async function requestWith(method, path, body, signal) {
   return text ? JSON.parse(text) : null
 }
 
+// A file as the request body (backup restore).
+async function upload(path, file, type) {
+  const headers = { 'Content-Type': type }
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken
+  const response = await fetch(path, { method: 'POST', headers, credentials: 'same-origin', body: file })
+  if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null))
+  const text = await response.text()
+  return text ? JSON.parse(text) : null
+}
+
 export const api = {
   status: () => request('GET', 'api/v1/setup/status'),
   systemInfo: () => request('GET', 'api/v1/system/info'),
@@ -87,6 +97,7 @@ export const api = {
   approveDevice: (code) => request('POST', 'api/v1/auth/device/approve', { code }),
   libraries: () => request('GET', 'api/v1/libraries'),
   items: (libraryId, params) => request('GET', 'api/v1/libraries/' + libraryId + '/items' + query(params)),
+  letters: (libraryId, params) => request('GET', 'api/v1/libraries/' + libraryId + '/letters' + query(params)),
   random: (libraryId, params) => request('GET', 'api/v1/libraries/' + libraryId + '/random' + query(params)),
   // Live TV
   live: {
@@ -96,14 +107,14 @@ export const api = {
     channelGuide: (id) => request('GET', 'api/v1/live/channels/' + id + '/guide'),
     // Programme reminders
     reminders: () => request('GET', 'api/v1/live/reminders'),
-    remind: (channelId, p) => request('PUT', 'api/v1/live/reminders', { channelId, start: p.start, stop: p.stop, title: p.title }),
+    remind: (channelId, p, autoSwitch = false) => request('PUT', 'api/v1/live/reminders', { channelId, start: p.start, stop: p.stop, title: p.title, autoSwitch }),
     forget: (channelId, start) => request('DELETE', 'api/v1/live/reminders' + query({ channelId, start })),
     // Recording; without a start the programme currently on
     recordings: () => request('GET', 'api/v1/live/recordings'),
     record: (channelId, start, repeat = false) => request('POST', 'api/v1/live/recordings', { channelId, start: start ?? null, repeat }),
     cancelRecording: (channelId, start, repeat = false) => request('DELETE', 'api/v1/live/recordings' + query({ channelId, start, repeat: repeat ? 1 : undefined })),
     deleteRecording: (id) => request('DELETE', 'api/v1/live/recordings/' + id),
-    setRecordingRule: (id, keep) => request('PUT', 'api/v1/live/recordings/rules/' + id, { keep }),
+    setRecordingRule: (id, rule) => request('PUT', 'api/v1/live/recordings/rules/' + id, rule),
     deleteRecordingRule: (id) => request('DELETE', 'api/v1/live/recordings/rules/' + id),
     play: (id, transcode, source, tracks = {}) =>
       request('POST', 'api/v1/live/channels/' + id + '/play' + query({
@@ -149,6 +160,20 @@ export const api = {
     resetAll: () => request('POST', 'api/v1/admin/live/reset'),
   },
   // Notifications
+  // Vault: libraries behind a PIN
+  vault: {
+    state: () => request('GET', 'api/v1/vault'),
+    unlock: (pin) => request('POST', 'api/v1/vault/unlock', { pin }),
+    lock: () => request('POST', 'api/v1/vault/lock'),
+    setPin: (pin) => request('PUT', 'api/v1/admin/vault', { pin: pin || null }),
+  },
+  // Requests for films and series
+  requests: {
+    list: (all = false) => request('GET', 'api/v1/requests' + query({ all: all ? 1 : undefined })),
+    add: (r) => request('POST', 'api/v1/requests', r),
+    withdraw: (id) => request('DELETE', 'api/v1/requests/' + id),
+    answer: (id, status, answer) => request('PUT', 'api/v1/admin/requests/' + id, { status, answer: answer || null }),
+  },
   notifications: {
     list: () => request('GET', 'api/v1/notifications'),
     read: (upTo) => request('POST', 'api/v1/notifications/read', { upTo }),
@@ -158,8 +183,17 @@ export const api = {
     set: (kind, enabled) => request('PUT', 'api/v1/notifications/settings', { kind, enabled }),
   },
   item: (id) => request('GET', 'api/v1/items/' + id),
+  bookmarks: () => request('GET', 'api/v1/bookmarks'),
+  itemBookmarks: (itemId) => request('GET', 'api/v1/items/' + itemId + '/bookmarks'),
+  addBookmark: (itemId, bookmark) => request('POST', 'api/v1/items/' + itemId + '/bookmarks', bookmark),
+  setBookmarkNote: (id, note) => request('PUT', 'api/v1/bookmarks/' + id, { note }),
+  deleteBookmark: (id) => request('DELETE', 'api/v1/bookmarks/' + id),
+  displayBoards: () => request('GET', 'api/v1/display-boards'),
+  displayBoard: (id) => request('GET', 'api/v1/display-boards/' + id + '/play'),
+  bookContents: (fileId) => request('GET', 'api/v1/files/' + fileId + '/book'),
   // Context menu actions: {item} | {station} | {station, start}
-  actions: (target) => request('GET', 'api/v1/actions' + query(target)),
+  actions: (target) => request('GET', 'api/v1/actions' + query({ ...target, extended: 1 })),
+  removeContinue: (id) => request('DELETE', 'api/v1/items/' + id + '/progress'),
   // My list: favourite items and Live TV channels.
   collections: {
     list: () => request('GET', 'api/v1/collections'),
@@ -168,13 +202,20 @@ export const api = {
     remove: (id) => request('DELETE', 'api/v1/collections/' + id),
     items: (id, params) => request('GET', 'api/v1/collections/' + id + '/items' + query(params)),
   },
+  // Internet radio (big test 28. 12.): stations of the Radio library; a station plays in its original quality (direct),
+  // a source the provider hands out as HLS through live.play
+  radio: {
+    stations: () => request('GET', 'api/v1/radio/stations'),
+    play: (id, source) => request('POST', 'api/v1/radio/stations/' + id + '/play' + query({ source })),
+    now: (id) => request('GET', 'api/v1/radio/stations/' + id + '/now'),
+  },
   favorites: {
     list: (library) => request('GET', 'api/v1/favorites' + query({ library })),
     item: (id, on) => request(on ? 'PUT' : 'DELETE', 'api/v1/favorites/items/' + id),
     station: (id, on) => request(on ? 'PUT' : 'DELETE', 'api/v1/favorites/stations/' + id),
   },
   person: (id) => request('GET', 'api/v1/people/' + id),
-  progress: (id, positionMs, durationMs, stats) => request('PUT', 'api/v1/items/' + id + '/progress', { positionMs, durationMs, stats }),
+  progress: (id, positionMs, durationMs, stats, state) => request('PUT', 'api/v1/items/' + id + '/progress', { positionMs, durationMs, stats, state }),
   startHls: (fileId, body) => request('POST', 'api/v1/files/' + fileId + '/hls', body),
   stopHls: (session) => request('DELETE', 'api/v1/hls/' + session),
   // Play on another device
@@ -183,13 +224,21 @@ export const api = {
   remoteCommands: (name, wait, signal) => requestWith('GET', 'api/v1/remote/commands' + query({ name, wait }), undefined, signal),
   remoteLeave: () => request('DELETE', 'api/v1/remote/commands'),
   remoteState: (name, state) => request('PUT', 'api/v1/remote/state' + query({ name }), state),
+  // Watch together
+  togetherCreate: (itemId, positionMs) => request('POST', 'api/v1/together', { itemId, positionMs }),
+  togetherJoin: (code) => request('POST', 'api/v1/together/' + encodeURIComponent(code) + '/join'),
+  togetherWait: (code, since, wait, signal) => requestWith('GET', 'api/v1/together/' + encodeURIComponent(code) + query({ since, wait }), undefined, signal),
+  togetherChange: (code, change) => request('POST', 'api/v1/together/' + encodeURIComponent(code) + '/state', change),
+  togetherLeave: (code) => request('DELETE', 'api/v1/together/' + encodeURIComponent(code)),
   remoteCommand: (target, command) => request('POST', 'api/v1/remote/targets/' + encodeURIComponent(target) + '/commands', command),
   decide: (fileId, capabilities) => request('POST', 'api/v1/files/' + fileId + '/playback', capabilities),
   setPlayed: (id, played) => request('POST', 'api/v1/items/' + id + '/played', { played }),
   nextUp: (params) => request('GET', 'api/v1/next-up' + query(params ?? {})),
-  continueWatching: (limit) => request('GET', 'api/v1/continue' + query({ limit })),
+  continueWatching: (limit, library) => request('GET', 'api/v1/continue' + query({ limit, library })),
   folders: (libraryId, params) => request('GET', 'api/v1/libraries/' + libraryId + '/folders' + query(params)),
   timeline: (libraryId) => request('GET', 'api/v1/libraries/' + libraryId + '/timeline'),
+  memories: (libraryId) => request('GET', 'api/v1/libraries/' + libraryId + '/memories'),
+  memoryPhotos: (libraryId, from, to, params) => request('GET', 'api/v1/libraries/' + libraryId + '/memories/photos' + query({ from, to, ...params })),
   timelineMonth: (libraryId, month, params) => request('GET', 'api/v1/libraries/' + libraryId + '/timeline/' + encodeURIComponent(month) + query(params)),
   queue: (params) => request('GET', 'api/v1/queue' + query(params)),
   search: (params) => request('GET', 'api/v1/search' + query(params)),
@@ -218,6 +267,22 @@ export const api = {
     // Scheduled tasks
     tasks: () => request('GET', 'api/v1/admin/tasks'),
     setTask: (key, change) => request('PUT', 'api/v1/admin/tasks/' + encodeURIComponent(key), change),
+    backup: () => request('GET', 'api/v1/admin/backup'),
+    backupDownloadUrl: 'api/v1/admin/backup/download',
+    setBackupSettings: (folder, keep) => request('PUT', 'api/v1/admin/backup/settings', { folder, keep }),
+    uploadRestore: (file) => upload('api/v1/admin/backup/restore', file, 'application/zip'),
+    cancelRestore: () => request('DELETE', 'api/v1/admin/backup/restore'),
+    webhooks: () => request('GET', 'api/v1/admin/webhooks'),
+    createDisplayBoard: (board) => request('POST', 'api/v1/admin/display-boards', board),
+    updateDisplayBoard: (id, board) => request('PUT', 'api/v1/admin/display-boards/' + id, board),
+    deleteDisplayBoard: (id) => request('DELETE', 'api/v1/admin/display-boards/' + id),
+    createWebhook: (hook) => request('POST', 'api/v1/admin/webhooks', hook),
+    updateWebhook: (id, hook) => request('PUT', 'api/v1/admin/webhooks/' + id, hook),
+    deleteWebhook: (id) => request('DELETE', 'api/v1/admin/webhooks/' + id),
+    rotateWebhookSecret: (id) => request('POST', 'api/v1/admin/webhooks/' + id + '/secret'),
+    testWebhook: (id) => request('POST', 'api/v1/admin/webhooks/' + id + '/test'),
+    maintenanceWindow: () => request('GET', 'api/v1/admin/maintenance-window'),
+    setMaintenanceWindow: (window) => request('PUT', 'api/v1/admin/maintenance-window', window),
     runTask: (key) => request('POST', 'api/v1/admin/tasks/' + encodeURIComponent(key) + '/run'),
     overview: () => request('GET', 'api/v1/admin/overview'),
     recordings: () => request('GET', 'api/v1/admin/recordings'),
@@ -253,6 +318,10 @@ export const api = {
     itemMetadata: (itemId) => request('GET', 'api/v1/admin/items/' + itemId + '/metadata'),
     updateItemMetadata: (itemId, fields) => request('PUT', 'api/v1/admin/items/' + itemId + '/metadata', { fields }),
     revertItemMetadata: (itemId, field) => request('DELETE', 'api/v1/admin/items/' + itemId + '/metadata/' + encodeURIComponent(field)),
+    itemMetadataHistory: (itemId) => request('GET', 'api/v1/admin/items/' + itemId + '/metadata/history'),
+    restoreItemMetadata: (itemId, changeId) => request('POST', 'api/v1/admin/items/' + itemId + '/metadata/history/' + changeId + '/restore'),
+    lockItemMetadata: (itemId, fields = []) => request('POST', 'api/v1/admin/items/' + itemId + '/metadata/lock', { fields }),
+    unlockItemMetadata: (itemId, field) => request('DELETE', 'api/v1/admin/items/' + itemId + '/metadata/' + encodeURIComponent(field) + '/lock'),
     libraryCheck: (libraryId, refresh) => request('GET', 'api/v1/admin/media-manager/libraries/' + libraryId + '/check' + (refresh ? '?refresh=1' : '')),
     ignoreFinding: (libraryId, code, key, ignored) => request('PUT', 'api/v1/admin/media-manager/libraries/' + libraryId + '/ignore', { code, key, ignored }),
     createWritePlan: (libraryId, options) => request('POST', 'api/v1/admin/media-manager/libraries/' + libraryId + '/write-plans', options),

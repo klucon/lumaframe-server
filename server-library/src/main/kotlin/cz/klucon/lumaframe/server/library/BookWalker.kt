@@ -80,7 +80,9 @@ class BookWalker(
         val image =
             sidecar(*IMAGE_EXTENSIONS.map { "$base.$it" }.toTypedArray())
                 ?: (if (single) sidecar(*COVERS) else null)
-        val cover = image?.toString() ?: epub?.takeIf { inner?.coverEntry != null }?.let(EmbeddedCovers::of)
+        val comic = formats.firstOrNull { MediaNames.extension(it.fileName.toString()) == "cbz" }
+        val cover =
+            image?.toString() ?: epub?.takeIf { inner?.coverEntry != null }?.let(EmbeddedCovers::of) ?: comic?.let(EmbeddedCovers::of)
         val (fileTitle, fileAuthor) = fromName(base, dir)
         // A damaged title from the metadata (lost diacritics) is replaced by the title from the file name.
         val opfTitle = opf?.title?.takeUnless(::garbled)
@@ -172,7 +174,7 @@ class BookWalker(
         const val KIND = "book"
 
         /** Order of formats: the first is the default download. */
-        val FORMAT_ORDER = listOf("epub", "azw3", "mobi", "pdf", "fb2", "djvu", "azw")
+        val FORMAT_ORDER = listOf("epub", "azw3", "mobi", "pdf", "fb2", "djvu", "azw", "cbz")
         val EXTENSIONS = FORMAT_ORDER.toSet()
         private val IMAGE_EXTENSIONS = listOf("jpg", "jpeg", "png", "webp")
         private val COVERS = arrayOf("cover.jpg", "cover.jpeg", "cover.png", "folder.jpg")

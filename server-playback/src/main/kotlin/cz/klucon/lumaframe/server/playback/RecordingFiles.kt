@@ -58,7 +58,7 @@ class RecordingFiles(
         val temp = work.resolve("joined.mkv")
         val command =
             listOf(ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0") +
-                listOf("-i", list.toString(), "-map", "0:v:0", "-map", "0:a?", "-c", "copy", temp.toString())
+                listOf("-i", list.toString(), "-map", "0:v:0?", "-map", "0:a?", "-c", "copy", temp.toString())
         // Joining needs space for a full copy; on a full disk it does not start and the parts stay.
         val needed = parts.sumOf { runCatching { Files.size(it) }.getOrDefault(0L) }
         val room = runCatching { Files.getFileStore(work).usableSpace }.getOrDefault(Long.MAX_VALUE)

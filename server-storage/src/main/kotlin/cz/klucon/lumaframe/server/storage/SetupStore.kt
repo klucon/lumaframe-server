@@ -184,6 +184,44 @@ class SetupStore(
             }
         }
 
+    /** Vault: the library is hidden behind the vault PIN. */
+    fun setVault(
+        id: Long,
+        vault: Boolean,
+    ): Boolean =
+        dataSource.connection.use { c ->
+            c.prepareStatement("UPDATE library SET vault = ? WHERE id = ?").use { st ->
+                st.setBoolean(1, vault)
+                st.setLong(2, id)
+                st.executeUpdate() > 0
+            }
+        }
+
+    /** The vault PIN hash; null = not set. */
+    fun vaultPinHash(): String? =
+        dataSource.connection.use { c ->
+            c.prepareStatement("SELECT pin_hash FROM vault_pin WHERE id = 1").use { st ->
+                st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            }
+        }
+
+    /** Sets the vault PIN hash, null = removes it. */
+    fun setVaultPinHash(hash: String?) {
+        dataSource.connection.use { c ->
+            val sql =
+                if (hash == null) {
+                    "DELETE FROM vault_pin WHERE id = 1"
+                } else {
+                    "INSERT INTO vault_pin (id, pin_hash) VALUES (1, ?) " +
+                        "ON CONFLICT (id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now()"
+                }
+            c.prepareStatement(sql).use { st ->
+                if (hash != null) st.setString(1, hash)
+                st.executeUpdate()
+            }
+        }
+    }
+
     fun deleteLibrary(id: Long): Boolean =
         dataSource.connection.use { c ->
             c.prepareStatement("DELETE FROM library WHERE id = ?").use { st ->
@@ -196,7 +234,8 @@ class SetupStore(
         dataSource.connection.use { c ->
             c
                 .prepareStatement(
-                    "SELECT l.id, l.name, l.type, l.metadata_language, array_remove(array_agg(f.path ORDER BY f.path), NULL) AS folders, " +
+                    "SELECT l.id, l.name, l.type, l.metadata_language, l.vault, " +
+                        "array_remove(array_agg(f.path ORDER BY f.path), NULL) AS folders, " +
                         "max(f.path) FILTER (WHERE f.inbox) AS inbox " +
                         "FROM library l LEFT JOIN library_folder f ON f.library_id = l.id GROUP BY l.id ORDER BY l.id",
                 ).use { st ->
@@ -213,6 +252,7 @@ class SetupStore(
                                         folders,
                                         rs.getString("metadata_language"),
                                         rs.getString("inbox"),
+                                        rs.getBoolean("vault"),
                                     ),
                                 )
                             }

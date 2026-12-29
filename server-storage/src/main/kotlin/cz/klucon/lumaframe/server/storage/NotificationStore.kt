@@ -20,10 +20,13 @@ enum class NotificationKind(
     DOWNLOADED("downloaded", true),
     DOWNLOAD_FAILED("download-failed", true),
     DISK_LOW("disk-low", true),
+    FOLDER_MISSING("folder-missing", true),
     TASK_FAILED("task-failed", true),
     LIVE_OUTAGE("live-outage", true),
     RECORDED("recorded", false),
     RECORDING_FAILED("recording-failed", false),
+    REQUEST_NEW("request-new", true),
+    REQUEST_ANSWERED("request-answered", false),
     ;
 
     companion object {
@@ -44,6 +47,14 @@ data class Notification(
     val itemId: Long?,
     val at: Instant,
     val read: Boolean,
+    /** Where the notification leads when it has no title: a library (sorted by date added) or an add-on page. */
+    val link: NotificationLink = NotificationLink(),
+)
+
+/** The target of a notification without a title (big test 27. 12.). */
+data class NotificationLink(
+    val libraryId: Long? = null,
+    val extensionId: String? = null,
 )
 
 /** Whose notifications: account, active profile, whether it sees operational notifications, and the libraries it may access. */
@@ -61,7 +72,8 @@ class NotificationStore(
     /** Recent notifications, newest first. */
     fun list(reader: NotificationReader): List<Notification> =
         run(
-            "SELECT n.id, n.kind, n.subject, n.detail, n.amount, n.item_id, n.created_at, n.read_at IS NOT NULL " +
+            "SELECT n.id, n.kind, n.subject, n.detail, n.amount, n.item_id, n.created_at, n.read_at IS NOT NULL, " +
+                "n.library_id, n.extension_id " +
                 "FROM notification n LEFT JOIN item i ON i.id = n.item_id " +
                 "WHERE n.user_id = ? AND COALESCE(n.profile_id, 0) = ? AND n.kind = ANY (?) " +
                 "AND (i.id IS NULL OR i.library_id = ANY (?)) ORDER BY n.created_at DESC, n.id DESC LIMIT $LIST_LIMIT",
@@ -81,6 +93,7 @@ class NotificationStore(
                                 rs.getLong(6).takeUnless { rs.wasNull() },
                                 rs.getTimestamp(7).toInstant(),
                                 rs.getBoolean(8),
+                                NotificationLink(rs.getLong(9).takeUnless { rs.wasNull() }, rs.getString(10)),
                             ),
                         )
                     }
@@ -138,8 +151,9 @@ class NotificationStore(
         subject: String,
         detail: String? = null,
         amount: Int = 1,
+        link: NotificationLink = NotificationLink(),
     ) {
-        dataSource.connection.use { insertForAdmins(it, kind, subject, detail, amount) }
+        dataSource.connection.use { insertForAdmins(it, kind, subject, detail, amount, link) }
     }
 
     /** Notifies one user in the main profile, unless they disabled the kind. */
@@ -160,12 +174,13 @@ class NotificationStore(
         kind: NotificationKind,
         subject: String,
         detail: String? = null,
+        link: NotificationLink = NotificationLink(),
     ): Boolean =
         // The problem record and the notification at once – after an insert error the problem is not stored without a notification.
         dataSource.inTransaction { c ->
             val fresh =
                 c.execute("INSERT INTO notification_problem (problem_key) VALUES (?) ON CONFLICT DO NOTHING", listOf(key)) == 1
-            if (fresh) insertForAdmins(c, kind, subject, detail, 1)
+            if (fresh) insertForAdmins(c, kind, subject, detail, 1, link)
             fresh
         }
 
@@ -195,11 +210,12 @@ class NotificationStore(
         subject: String,
         detail: String?,
         amount: Int,
+        link: NotificationLink,
     ) = c.execute(
-        "INSERT INTO notification (user_id, kind, subject, detail, amount) SELECT u.id, ?, ?, ?, ? FROM user_account u " +
-            "WHERE u.role = 'admin' AND NOT u.disabled " +
+        "INSERT INTO notification (user_id, kind, subject, detail, amount, library_id, extension_id) " +
+            "SELECT u.id, ?, ?, ?, ?, ?, ? FROM user_account u WHERE u.role = 'admin' AND NOT u.disabled " +
             "AND NOT EXISTS (SELECT 1 FROM notification_muted m WHERE m.user_id = u.id AND m.kind = ?)",
-        listOf(kind.code, subject.take(MAX_TEXT), detail?.take(MAX_TEXT), amount, kind.code),
+        listOf(kind.code, subject.take(MAX_TEXT), detail?.take(MAX_TEXT), amount, link.libraryId, link.extensionId, kind.code),
     )
 
     private fun <T> run(

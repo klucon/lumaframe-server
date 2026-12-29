@@ -9,11 +9,15 @@ import cz.klucon.lumaframe.server.auth.AuthenticatedSession
 import cz.klucon.lumaframe.server.auth.ProfileService
 import cz.klucon.lumaframe.server.domain.LibraryType
 import cz.klucon.lumaframe.server.extensions.live.StationView
+import cz.klucon.lumaframe.server.storage.ItemSummary
 import cz.klucon.lumaframe.server.storage.LiveProgramme
+import cz.klucon.lumaframe.server.storage.QueueQueries
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.time.Duration
 import java.time.Instant
@@ -131,3 +135,48 @@ private const val DEFAULT_HOURS = 6L
 private const val MAX_HOURS = 30L
 private val GUIDE_PAST = Duration.ofHours(3)
 private val GUIDE_AHEAD = Duration.ofHours(30)
+
+/** #440: a guide programme ↔ the same title in the viewer's libraries. */
+internal fun Route.liveLibraryRoutes(
+    live: LiveTvContext,
+    profiles: ProfileService,
+    auth: AuthService,
+) {
+    get("/api/v1/live/channels/{id}/library") {
+        val session =
+            auth.sessionOf(call) ?: return@get call.respondProblem(HttpStatusCode.Unauthorized, "unauthorized", "You are not signed in")
+        val start = call.request.queryParameters["start"]?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val id = call.parameters["id"]?.toLongOrNull()
+        val station = visibleStations(live, profiles, session).firstOrNull { it.id == id }
+        when {
+            start == null -> call.respondProblem(HttpStatusCode.BadRequest, "invalid-request", "The programme start is missing", "start")
+            station == null -> call.respondProblem(HttpStatusCode.NotFound, "not-found", "The channel does not exist", "channel")
+            else -> {
+                val item = withContext(Dispatchers.IO) { libraryItem(live, profiles, session, station, start) }
+                if (item == null) {
+                    call.respondProblem(HttpStatusCode.NotFound, "not-found", "The programme is not in your libraries", "programme")
+                } else {
+                    call.respond(item.toResponse())
+                }
+            }
+        }
+    }
+}
+
+/**
+ * #440: the same film or episode as the programme starting at [start] in the libraries the viewer can see (exact match,
+ * see [LiveLibraryMatcher]); null = not there.
+ */
+private fun libraryItem(
+    live: LiveTvContext,
+    profiles: ProfileService,
+    session: AuthenticatedSession,
+    station: StationView,
+    start: Instant,
+): ItemSummary? {
+    val programme =
+        station.programmes(programmes(live, listOf(station), start, start.plusSeconds(1))).firstOrNull { it.start == start }
+    val libraries = profiles.visibleLibraries(session).filter { it.type != LibraryType.LIVE_TV }.map { it.id }
+    val id = programme?.let { live.library.match(libraries, it) }
+    return id?.let { QueueQueries(live.stations.store.dataSource).summaries(listOf(it)).firstOrNull() }
+}
